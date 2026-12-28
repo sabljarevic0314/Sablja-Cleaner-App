@@ -28,9 +28,12 @@ Remove-Item "$app\unzipped", $zip, "$zip.sha256" -Recurse
 if (Test-Path $Out) { Remove-Item $Out -Recurse }
 New-Item -ItemType Directory -Force -Path (Split-Path $Out) | Out-Null
 Move-Item $app $Out
-Compress-Archive $Out dist\SabljaCleaner-Portable.zip -Force
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 not found" }
-& $iscc /Qp "/DAppVersion=$ver" "/DAppDir=$PSScriptRoot\$Out" installer\setup.iss
-if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+# the installer and the zip only read $Out, so make them at the same time
+$setup = Start-Process $iscc "/Qp /DAppVersion=$ver `"/DAppDir=$PSScriptRoot\$Out`" installer\setup.iss" -PassThru -NoNewWindow
+$null = $setup.Handle                            # without this Windows PowerShell loses the exit code
+Compress-Archive $Out dist\SabljaCleaner-Portable.zip -Force
+$setup.WaitForExit()
+if ($setup.ExitCode -ne 0) { throw "ISCC failed" }
 Write-Host "Done: $Out, dist\SabljaCleaner-Portable.zip and dist\SabljaCleaner-Setup.exe" -ForegroundColor Green

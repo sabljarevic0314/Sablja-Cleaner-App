@@ -2,7 +2,7 @@
 
     .venv/Scripts/python tools/make_icon.py
 
-Same family as the other Sablja apps: gradient rounded tile, big white S, gold-hilted sabre. Sizes <= 48 px get a bolder, simpler drawing.
+Same family as the other Sablja apps: rounded tile (black here), big white S, gold-hilted sabre. Sizes <= 48 px get a bolder, simpler drawing.
 Requires Pillow (dev-only).
 """
 
@@ -16,19 +16,13 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets"
 FONT = Path(r"C:\Windows\Fonts\seguibl.ttf")  # Segoe UI Black
 
-TOP, BOTTOM = (112, 92, 226), (48, 30, 122)      # violet -> deep indigo
+TILE, EDGE = (0, 0, 0), (74, 77, 84)             # the thin edge keeps the tile visible on black
 GOLD, GOLD_DARK = (255, 200, 61), (214, 146, 18)
 STEEL, STEEL_DARK = (250, 251, 253), (190, 197, 210)
 GRIP = (34, 26, 48)
 WOOD, WOOD_DARK = (214, 150, 92), (168, 106, 58)
 STRAW, STRAW_DARK, STRAW_LINE = (255, 214, 110), (240, 180, 70), (196, 132, 36)
 BAND = (126, 226, 180)
-
-
-def _gradient(size: int) -> Image.Image:
-    g = Image.linear_gradient("L").resize((size * 2, size * 2)).rotate(45, resample=Image.BICUBIC)
-    g = g.crop((size // 2, size // 2, size // 2 + size, size // 2 + size))
-    return Image.composite(Image.new("RGB", (size, size), BOTTOM), Image.new("RGB", (size, size), TOP), g)
 
 
 def _layer(S: int):
@@ -98,12 +92,13 @@ def render(size: int) -> Image.Image:
     margin, radius = (24, 210) if simple else (56, 230)
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([margin * k, margin * k, S - margin * k, S - margin * k], radius=radius * k, fill=255)
-    img.paste(_gradient(S), (0, 0), mask)
+    box = [margin * k, margin * k, S - margin * k, S - margin * k]
+    ImageDraw.Draw(mask).rounded_rectangle(box, radius=radius * k, fill=255)
+    ImageDraw.Draw(img).rounded_rectangle(box, radius=radius * k, fill=TILE, outline=EDGE, width=int((26 if simple else 10) * k))
     font = ImageFont.truetype(str(FONT), int((900 if simple else 800) * k))
     pos = (S / 2, S / 2)
     sh = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    ImageDraw.Draw(sh).text((pos[0], pos[1] + 14 * k), "S", font=font, anchor="mm", fill=(20, 10, 60, 110))
+    ImageDraw.Draw(sh).text((pos[0], pos[1] + 14 * k), "S", font=font, anchor="mm", fill=(0, 0, 0, 110))
     img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(12 * k)))
     ImageDraw.Draw(img).text(pos, "S", font=font, anchor="mm", fill=(255, 255, 255, 255))
     scale = 0.92 if simple else 0.86
@@ -114,7 +109,7 @@ def render(size: int) -> Image.Image:
             small = tool.resize((n, n), Image.LANCZOS)
             tool = Image.new("RGBA", (S, S), (0, 0, 0, 0))
             tool.alpha_composite(small, ((S - n) // 2, (S - n) // 2))
-        shadow = Image.new("RGBA", (S, S), (15, 8, 50, 0))
+        shadow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         shadow.putalpha(tool.getchannel("A").point(lambda a: a * 0.6))
         img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(12 * k)), (int(6 * k), int(16 * k)))
         img.alpha_composite(tool)
@@ -130,10 +125,13 @@ def main() -> None:
     frames = {s: render(s) for s in sizes}
     frames[256].save(OUT / "icon.ico", sizes=[(s, s) for s in sizes], append_images=[frames[s] for s in sizes if s != 256])
     sheet = Image.new("RGBA", (1024 + 40 + 256 + 20, 1024), (255, 255, 255, 255))
+    sheet.paste((0, 0, 0, 255), (1064 + 130, 296, 1340, 1024))          # small sizes on black too
     sheet.alpha_composite(big, (0, 0))
     y = 20
     for s in (256, 64, 48, 32, 24, 16):
         sheet.alpha_composite(frames[s], (1064, y))
+        if s < 256:
+            sheet.alpha_composite(frames[s], (1064 + 150, y))
         y += s + 20
     sheet.save(ROOT / "tools" / "icon_preview.png")
     print("wrote", ", ".join(p.name for p in OUT.iterdir()))
