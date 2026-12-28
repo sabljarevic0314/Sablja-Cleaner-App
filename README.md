@@ -2,7 +2,14 @@
 
 Finds junk, duplicate files and empty folders on a Windows PC, and shows what takes up the space. Works fully offline: no account, no updates, no network use.
 
-Start `dist\SabljaCleaner\SabljaCleaner.exe`. To keep it elsewhere, move the whole `SabljaCleaner` folder, not only the exe.
+## Install
+
+From [Releases](../../releases/latest):
+
+- **`SabljaCleaner-Setup.exe`**: installer, adds it to the Start menu.
+- **`SabljaCleaner-Portable.zip`**: unpack it anywhere and start `SabljaCleaner.exe`. Keep the folder together.
+
+Windows may warn about an unknown publisher, because the app is not signed.
 
 ## Use
 
@@ -42,7 +49,11 @@ python -m venv .venv
 .venv\Scripts\python main.py             # run
 .venv\Scripts\python tools\demo.py       # run on made-up files in build\demo
 .venv\Scripts\python -m pytest -q        # tests; they only delete inside build\tests
-.\build.ps1                              # build; clears build\ first
+.\build.ps1                              # build (needs Inno Setup 6); clears build\ first
 ```
 
 `cleaner\remove.py` is the only file that removes anything.
+
+## Licence
+
+Free for personal, non-commercial use. See [LICENSE](LICENSE).

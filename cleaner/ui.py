@@ -17,7 +17,7 @@ from .remove import PERMANENT, RECYCLE
 ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "assets"
 ACCENT = "#7ee2b4"
 PALETTES = {
-    "Black": dict(bg="#0f1012", surface="#16171b", card="#1d1f24", card_hi="#26292f", line="#2a2d33", text="#e7e9ed",
+    "Black": dict(bg="#000000", surface="#000000", card="#0e0f11", card_hi="#1c1e22", line="#26282d", text="#e7e9ed",
                   muted="#9298a3"),
     "White": dict(bg="#eef0f3", surface="#f7f8fa", card="#ffffff", card_hi="#e3e6eb", line="#d4d8de", text="#1f2126",
                   muted="#5f6570"),
@@ -35,7 +35,7 @@ def apply_theme(page, name):
     scheme = ft.ColorScheme(
         primary=ACCENT if dark else "#4a35a8", on_primary="#0b2b1d" if dark else "#ffffff",
         secondary_container="#21443a" if dark else "#ddd7f7", on_secondary_container=p["text"],
-        surface=p["surface"], on_surface=p["text"], on_surface_variant=p["muted"], surface_container_lowest=p["bg"],
+        surface=p["surface"], on_surface=p["text"], on_surface_variant=p["muted"], surface_container_lowest=p["bg"], surface_tint=p["bg"],
         surface_container_low=p["card"], surface_container=p["card"], surface_container_high=p["card_hi"],
         surface_container_highest=p["card_hi"], outline_variant=p["line"])
     page.theme = page.dark_theme = ft.Theme(color_scheme_seed=ACCENT, color_scheme=scheme)
@@ -542,7 +542,7 @@ class App:
             destinations=[ft.NavigationRailDestination(icon=i, selected_icon=s, label={"Empty folders": "Empty"}.get(V.TITLE, V.TITLE)) for V, i, s in views],
             on_change=lambda e: self.show(e.control.selected_index),
             leading=ft.Container(ft.Image(src=(ASSETS / "icon.png").read_bytes(), width=48, height=48), padding=ft.Padding.only(top=10, bottom=6)))
-        self.title = ft.Text("", size=22, weight=BOLD, expand=True)
+        self.title = ft.Text("", size=22, weight=BOLD)
         self.scan_b = ft.FilledButton("Scan", icon=ft.Icons.SEARCH, on_click=self.scan)
         self.what = ft.Text("", size=13, weight=BOLD)
         self.where = muted("", no_wrap=True, overflow=ELLIPSIS, expand=True)
@@ -551,15 +551,35 @@ class App:
         self.busy = ft.Container(ft.Column([ft.Row([self.what, self.where, self.stop_b], spacing=10), self.bar], spacing=4),
                                  visible=False, bgcolor=CARD, border_radius=16, padding=ft.Padding.symmetric(horizontal=16, vertical=8))
         self.body = ft.Container(expand=True)
-        header = ft.Row([self.title, self.scan_b,
+        header = ft.Row([ft.WindowDragArea(ft.Container(self.title, padding=ft.Padding.symmetric(vertical=6)), expand=True), self.scan_b,
                          ft.IconButton(ft.Icons.HISTORY, tooltip="What was removed so far", on_click=self.history),
-                         ft.IconButton(ft.Icons.CONTRAST, tooltip="Light or dark", on_click=self.flip)])
+                         ft.IconButton(ft.Icons.CONTRAST, tooltip="Light or dark", on_click=self.flip), *self.window_buttons()])
         page.add(ft.Row([ft.Container(ft.Column([self.rail, muted(f"v{__version__}", 10)], horizontal_alignment=ft.CrossAxisAlignment.CENTER),
                                       width=RAIL_W, padding=ft.Padding.only(bottom=8)), ft.VerticalDivider(width=1),
                          ft.Container(ft.Column([header, self.busy, self.body], spacing=12, expand=True), expand=True,
                                       padding=ft.Padding.only(left=18, right=14, top=12, bottom=14))], spacing=0, expand=True))
         page.on_keyboard_event = self.on_key
         self.show(0)
+
+    def window_buttons(self):
+        """Minimize, maximize and close: the Windows title bar is hidden because it would stay white."""
+        w = self.page.window
+        if self.page.web:
+            return []
+
+        def mini(e):
+            w.minimized = True
+            self.page.update()
+
+        def zoom(e):
+            w.maximized = not w.maximized
+            self.page.update()
+
+        async def close(e):
+            await w.close()
+        return [ft.Container(width=1, height=22, bgcolor=ft.Colors.OUTLINE_VARIANT),
+                *[ft.IconButton(icon, icon_size=18, tooltip=tip, on_click=fn) for icon, tip, fn in (
+                    (ft.Icons.REMOVE, "Minimize", mini), (ft.Icons.CROP_SQUARE, "Maximize", zoom), (ft.Icons.CLOSE, "Close", close))]]
 
     def show(self, n):
         self.cur = self.rail.selected_index = n
@@ -646,5 +666,6 @@ class App:
 def main(page: ft.Page, env=None):
     w = page.window
     w.min_width, w.min_height, w.width, w.height = 820, 600, 1180, 820
+    w.title_bar_hidden = w.title_bar_buttons_hidden = True
     w.icon = str(ASSETS / "icon.ico")
     App(page, env)

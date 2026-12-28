@@ -1,8 +1,8 @@
-"""Generate the app icon (a broom crossed with a sabre) as PNG + multi-size Windows .ico.
+"""Generate the app icon (a broom crossed with a sabre over a bold white "S") as PNG + multi-size Windows .ico.
 
     .venv/Scripts/python tools/make_icon.py
 
-Same gradient rounded tile and gold-hilted sabre as the other Sablja apps. Sizes <= 48 px get a bolder, simpler drawing.
+Same family as the other Sablja apps: gradient rounded tile, big white S, gold-hilted sabre. Sizes <= 48 px get a bolder, simpler drawing.
 Requires Pillow (dev-only).
 """
 
@@ -10,10 +10,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets"
+FONT = Path(r"C:\Windows\Fonts\seguibl.ttf")  # Segoe UI Black
 
 TOP, BOTTOM = (112, 92, 226), (48, 30, 122)      # violet -> deep indigo
 GOLD, GOLD_DARK = (255, 200, 61), (214, 146, 18)
@@ -99,7 +100,13 @@ def render(size: int) -> Image.Image:
     mask = Image.new("L", (S, S), 0)
     ImageDraw.Draw(mask).rounded_rectangle([margin * k, margin * k, S - margin * k, S - margin * k], radius=radius * k, fill=255)
     img.paste(_gradient(S), (0, 0), mask)
-    scale = 1.0 if simple else 0.93
+    font = ImageFont.truetype(str(FONT), int((900 if simple else 800) * k))
+    pos = (S / 2, S / 2)
+    sh = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).text((pos[0], pos[1] + 14 * k), "S", font=font, anchor="mm", fill=(20, 10, 60, 110))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(12 * k)))
+    ImageDraw.Draw(img).text(pos, "S", font=font, anchor="mm", fill=(255, 255, 255, 255))
+    scale = 0.92 if simple else 0.86
     for flat, angle in ((_sabre(S, simple), -45), (_broom(S, simple), 45)):     # hilt and bristles both at the bottom
         tool = flat.rotate(angle, resample=Image.BICUBIC)
         if scale != 1:
@@ -108,7 +115,7 @@ def render(size: int) -> Image.Image:
             tool = Image.new("RGBA", (S, S), (0, 0, 0, 0))
             tool.alpha_composite(small, ((S - n) // 2, (S - n) // 2))
         shadow = Image.new("RGBA", (S, S), (15, 8, 50, 0))
-        shadow.putalpha(tool.getchannel("A").point(lambda a: a * 0.5))
+        shadow.putalpha(tool.getchannel("A").point(lambda a: a * 0.6))
         img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(12 * k)), (int(6 * k), int(16 * k)))
         img.alpha_composite(tool)
     img.putalpha(Image.composite(img.getchannel("A"), Image.new("L", (S, S), 0), mask))
