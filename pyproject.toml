@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Throwaway folders go here and not to %TEMP%: that is inside AppData, which the scans rightly refuse to enter.
+addopts = "--basetemp=build/tests"

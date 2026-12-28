@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {"name": "demo", "runtimeExecutable": ".venv\\Scripts\\python.exe", "runtimeArgs": ["tools\\demo.py", "--web"], "port": 8559}
+  ]
+}

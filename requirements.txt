@@ -1,0 +1,1 @@
+flet==1.1.2   # the UI (Flutter); same version as the other Sablja apps

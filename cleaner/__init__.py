@@ -1,0 +1,4 @@
+"""Sablja Cleaner: junk, duplicate and empty folder finder. Works offline; removes only what you tick and confirm."""
+
+__version__ = "1.0.0"
+APP_NAME = "Sablja Cleaner"

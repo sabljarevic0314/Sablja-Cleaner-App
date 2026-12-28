@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# settings and history when run with SABLJA_DATA_DIR=data
+data/
+
+# build output (rebuild with .\build.ps1)
+build/
+dist/
+*.spec
