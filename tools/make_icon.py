@@ -1,29 +1,27 @@
-"""Generate the app icon (sabre skewering folders through a bold "S") as PNG + multi-size Windows .ico.
+"""Generate the app icon (a broom crossed with a sabre) as PNG + multi-size Windows .ico.
 
     .venv/Scripts/python tools/make_icon.py
 
-Same family as Sablja Fitness / Manga Reader: gradient rounded tile, white S, a curved sabre crossing it.
-Here the sabre skewers two leftover folders. Sizes <= 48 px get a simplified drawing.
+Same gradient rounded tile and gold-hilted sabre as the other Sablja apps. Sizes <= 48 px get a bolder, simpler drawing.
 Requires Pillow (dev-only).
 """
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets"
-FONT = Path(r"C:\Windows\Fonts\seguibl.ttf")  # Segoe UI Black
 
-TOP, BOTTOM = (104, 84, 214), (52, 34, 128)      # violet -> deep indigo
+TOP, BOTTOM = (112, 92, 226), (48, 30, 122)      # violet -> deep indigo
 GOLD, GOLD_DARK = (255, 200, 61), (214, 146, 18)
-STEEL, STEEL_DARK = (246, 247, 250), (196, 202, 212)
-GRIP = (40, 32, 36)
-INK = (44, 30, 96)
-FOLDER, FOLDER_BACK = (126, 226, 180), (62, 170, 128)
+STEEL, STEEL_DARK = (250, 251, 253), (190, 197, 210)
+GRIP = (34, 26, 48)
+WOOD, WOOD_DARK = (214, 150, 92), (168, 106, 58)
+STRAW, STRAW_DARK, STRAW_LINE = (255, 214, 110), (240, 180, 70), (196, 132, 36)
+BAND = (126, 226, 180)
 
 
 def _gradient(size: int) -> Image.Image:
@@ -32,59 +30,64 @@ def _gradient(size: int) -> Image.Image:
     return Image.composite(Image.new("RGB", (size, size), BOTTOM), Image.new("RGB", (size, size), TOP), g)
 
 
-def _sabre(S: int, simple: bool) -> Image.Image:
+def _layer(S: int):
+    """A drawing lying flat (x to the right), and a function from its coordinates (0, 0 = middle) to pixels."""
     k = S / 1024
-    layer = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    cx, cy = 512, 512
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    return im, ImageDraw.Draw(im), lambda x, y: ((512 + x) * k, (512 + y) * k), k
 
-    def P(x, y):
-        return ((cx + x) * k, (cy + y) * k)
 
-    tip, guard = -400, 190
-    half = 24 if simple else 16
+def _sabre(S: int, simple: bool) -> Image.Image:
+    """Hilt on the right, tip on the left, edge curving up."""
+    im, d, P, k = _layer(S)
+    tip, guard = (-440, 170) if simple else (-420, 180)
+    half = 46 if simple else 30
 
     def curve(x):
         t = (guard - x) / (guard - tip)
-        return -38 * t * t
-    xs = list(range(tip + 50, guard + 1, 10))
+        return -78 * t * t
+    xs = list(range(tip + 80, guard + 1, 10))
     top = [P(x, curve(x) - half) for x in xs]
     bottom = [P(x, curve(x) + half) for x in reversed(xs)]
-    tip_pt = P(tip, curve(tip) - half * 0.4)
+    tip_pt = P(tip, curve(tip) - half)
     d.polygon([tip_pt, *top, *bottom], fill=STEEL)
-    d.polygon([tip_pt, *[P(x, curve(x)) for x in xs], *bottom], fill=STEEL_DARK)
-    gw, gh = (30, 82) if simple else (26, 74)
-    d.rounded_rectangle([P(guard, -gh), P(guard + gw, gh)], radius=10 * k, fill=GOLD)
-    grip_end = guard + gw + (95 if simple else 110)
-    gr = 26 if simple else 20
-    d.rounded_rectangle([P(guard + gw - 2, -gr), P(grip_end, gr)], radius=6 * k, fill=GRIP)
+    d.polygon([tip_pt, *[P(x, curve(x) + half * 0.1) for x in xs], *bottom], fill=STEEL_DARK)
+    gw, gh = (52, 118) if simple else (40, 104)
+    end = guard + gw + (150 if simple else 160)
+    gr = 42 if simple else 32
+    p0, p1, p2 = (guard + gw / 2, gh - 8), ((guard + end) / 2 + 20, gh + 104), (end + 14, 10)
+    d.line([P((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0],
+              (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]) for t in (i / 40 for i in range(41))],
+           fill=GOLD, width=int((42 if simple else 28) * k), joint="curve")
+    d.rounded_rectangle([P(guard + gw - 4, -gr), P(end, gr)], radius=10 * k, fill=GRIP)
     if not simple:
-        for bx in range(guard + gw + 22, grip_end - 10, 30):
-            d.line([P(bx - 8, -gr + 2), P(bx + 8, gr - 2)], fill=GOLD_DARK, width=int(6 * k))
-    pr = 28 if simple else 22
-    d.ellipse([P(grip_end - 4, -pr), P(grip_end - 4 + 2 * pr, pr)], fill=GOLD)
-    p0, p1, p2 = (guard + gw / 2, gh - 6), ((guard + grip_end) / 2 + 10, gh + 70), (grip_end + pr - 6, pr - 4)
-    pts = [P((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0],
-             (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]) for t in (i / 30 for i in range(31))]
-    d.line(pts, fill=GOLD, width=int((24 if simple else 18) * k), joint="curve")
-    return layer.rotate(45, resample=Image.BICUBIC, center=(cx * k, cy * k))
+        for x in range(guard + gw + 28, end - 14, 36):
+            d.line([P(x - 9, -gr + 3), P(x + 9, gr - 3)], fill=GOLD_DARK, width=int(9 * k))
+    d.rounded_rectangle([P(guard, -gh), P(guard + gw, gh)], radius=16 * k, fill=GOLD)
+    pr = 48 if simple else 38
+    d.ellipse([P(end - 14, -pr), P(end - 14 + 2 * pr, pr)], fill=GOLD)
+    return im
 
 
-def _folder(S: int, simple: bool, angle: float) -> Image.Image:
-    """One folder with a big X on it, tilted by `angle`."""
-    k = S / 1024
-    w, h = (250, 200) if simple else (222, 176)
-    pad = 40
-    im = Image.new("RGBA", (int((w + 2 * pad) * k), int((h + 2 * pad) * k)), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    X = lambda v: (pad + v) * k
-    line = max(1, int((11 if simple else 7) * k))
-    d.rounded_rectangle([X(0), X(0), X(w * 0.46), X(h * 0.5)], radius=16 * k, fill=FOLDER_BACK, outline=INK, width=line)
-    d.rounded_rectangle([X(0), X(26), X(w), X(h)], radius=16 * k, fill=FOLDER, outline=INK, width=line)
-    cx, cy, r = w / 2, 26 + (h - 26) / 2, 38
-    for sx in (1, -1):
-        d.line([X(cx - r * sx), X(cy - r), X(cx + r * sx), X(cy + r)], fill=INK, width=int((26 if simple else 18) * k))
-    return im.rotate(angle, resample=Image.BICUBIC, expand=True)
+def _broom(S: int, simple: bool) -> Image.Image:
+    """Handle on the right, bristles fanning out to the left."""
+    im, d, P, k = _layer(S)
+    r = 34 if simple else 24
+    d.rounded_rectangle([P(-190, -r), P(430, r)], radius=r * k, fill=WOOD)
+    d.rounded_rectangle([P(-190, r * 0.15), P(430, r)], radius=r * 0.8 * k, fill=WOOD_DARK)
+    neck, tail, wide = -170, -430, 168 if simple else 152
+
+    def spread(x):                                     # half the width of the bristles at x
+        t = (neck - x) / (neck - tail)
+        return 62 + (wide - 62) * t ** 0.75
+    xs = list(range(tail, neck + 1, 10))
+    ragged = [] if simple else [P(tail - (22 if i % 2 else 0), -wide + i * wide * 2 / 10) for i in range(10, -1, -1)]
+    d.polygon([*[P(x, -spread(x)) for x in xs], *[P(x, spread(x)) for x in reversed(xs)], *ragged], fill=STRAW)
+    d.polygon([*[P(x, spread(x) * 0.3) for x in xs], *[P(x, spread(x)) for x in reversed(xs)]], fill=STRAW_DARK)
+    for f in ((-0.4, 0.4) if simple else (-0.66, -0.33, 0, 0.33, 0.66)):
+        d.line([P(x, spread(x) * f) for x in xs[:-3]], fill=STRAW_LINE, width=int((16 if simple else 9) * k), joint="curve")
+    d.rounded_rectangle([P(neck - 34, -80), P(neck + 34, 80)], radius=16 * k, fill=BAND)
+    return im
 
 
 def render(size: int) -> Image.Image:
@@ -94,39 +97,20 @@ def render(size: int) -> Image.Image:
     margin, radius = (24, 210) if simple else (56, 230)
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([margin * k, margin * k, S - margin * k, S - margin * k],
-                                           radius=radius * k, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle([margin * k, margin * k, S - margin * k, S - margin * k], radius=radius * k, fill=255)
     img.paste(_gradient(S), (0, 0), mask)
-
-    font = ImageFont.truetype(str(FONT), int((860 if simple else 760) * k))
-    pos = (S / 2, S / 2 + (0 if simple else 10 * k))
-    sh = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    ImageDraw.Draw(sh).text((pos[0], pos[1] + 14 * k), "S", font=font, anchor="mm", fill=(20, 10, 60, 100))
-    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(12 * k)))
-    ImageDraw.Draw(img).text(pos, "S", font=font, anchor="mm", fill=(255, 255, 255, 255))
-
-    sabre = _sabre(S, simple)
-    layers = [sabre]
-    c45 = math.cos(math.radians(45))
-
-    def along(x):  # point on the blade axis (local x) after the 45 degree rotation
-        return ((512 + x * c45) * k, (512 - x * c45) * k)
-    placements = [(-120, -7)] if simple else [(-235, 9), (-45, -8)]
-    sheets = []
-    for x, ang in placements:
-        sh_img = _folder(S, simple, ang)
-        px, py = along(x)
-        sheets.append((sh_img, (int(px - sh_img.width / 2), int(py - sh_img.height / 2))))
-    # shadow for everything on the sabre, then sabre, then sheets (they hide the blade like threaded folders)
-    shadow_src = sabre.copy()
-    for s_img, p in sheets:
-        shadow_src.alpha_composite(s_img, p)
-    shadow = Image.new("RGBA", (S, S), (15, 8, 50, 0))
-    shadow.putalpha(shadow_src.getchannel("A").point(lambda a: a * 0.45))
-    img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(10 * k)), (int(8 * k), int(14 * k)))
-    img.alpha_composite(sabre)
-    for s_img, p in sheets:
-        img.alpha_composite(s_img, p)
+    scale = 1.0 if simple else 0.93
+    for flat, angle in ((_sabre(S, simple), -45), (_broom(S, simple), 45)):     # hilt and bristles both at the bottom
+        tool = flat.rotate(angle, resample=Image.BICUBIC)
+        if scale != 1:
+            n = int(S * scale)
+            small = tool.resize((n, n), Image.LANCZOS)
+            tool = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+            tool.alpha_composite(small, ((S - n) // 2, (S - n) // 2))
+        shadow = Image.new("RGBA", (S, S), (15, 8, 50, 0))
+        shadow.putalpha(tool.getchannel("A").point(lambda a: a * 0.5))
+        img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(12 * k)), (int(6 * k), int(16 * k)))
+        img.alpha_composite(tool)
     img.putalpha(Image.composite(img.getchannel("A"), Image.new("L", (S, S), 0), mask))
     return img.resize((size, size), Image.LANCZOS)
 

@@ -52,7 +52,7 @@ def fill():
         os.utime(d, (then, then))
     (DEMO / "data").mkdir()
     files = str(DEMO / "Files")
-    (DEMO / "data" / "settings.json").write_text(json.dumps({"dupes": [files], "empty": [files]}), encoding="utf-8")
+    (DEMO / "data" / "settings.json").write_text(json.dumps({"space": files, "dupes": [files], "empty": [files]}), encoding="utf-8")
 
 
 if __name__ == "__main__":

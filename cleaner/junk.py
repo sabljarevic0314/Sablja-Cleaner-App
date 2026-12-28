@@ -22,6 +22,7 @@ class Item:
     files: int
     newest: float
     name: str = ""
+    inside: list = field(default_factory=list)     # Recycle Bin: [(where it was, bytes, when deleted)]
 
 
 @dataclass
@@ -29,6 +30,7 @@ class Category:
     id: str
     title: str
     hint: str
+    risk: str                      # what can go wrong, in small print
     icon: str
     ticked: bool
     atomic: bool = False
@@ -48,24 +50,38 @@ class Category:
 BIN = "bin"
 CATEGORIES = [
     Category("temp", "Temporary files", "Left in the Temp folders by programs. Only things untouched for a day.",
+             "Low risk. An installer that is waiting for a restart may still need its files, so restart the PC first.",
              "SCHEDULE", True, min_age=DAY),
     Category("mei", "PyInstaller leftovers", "_MEI folders that single-file Python apps leave in Temp when they crash or "
-             "are killed. Folders of running apps are skipped.", "EXTENSION_OFF", True, atomic=True, min_age=HOUR),
+             "are killed. Folders of running apps are skipped.",
+             "Low risk. Nothing of yours is in them, and the app makes a new one at every start.",
+             "EXTENSION_OFF", True, atomic=True, min_age=HOUR),
     Category("flet", "Unpacked Flet clients", "Each single-file Flet app unpacks its own copy of the window engine here. "
-             "An app you still use unpacks it again by itself, offline.", "UNARCHIVE", True, atomic=True, min_age=DAY),
+             "An app you still use unpacks it again by itself, offline.",
+             "Low risk. The app's next start takes a little longer. If you deleted the app, its copy is of no use.",
+             "UNARCHIVE", True, atomic=True, min_age=DAY),
     Category("crash", "Crash dumps and error reports", "Memory snapshots of crashed programs, for developers.",
+             "No risk to your files. You lose the clues if you still want to find out why something crashed.",
              "BUG_REPORT", True),
     Category("thumbs", "Thumbnail and icon cache", "Explorer makes them again when you open a folder. Usually partly in use.",
+             "No risk to your files. Folders full of pictures open slowly once, while the previews are made again.",
              "IMAGE", True),
     Category("shader", "Graphics shader cache", "Games and apps rebuild it; the first start afterwards can stutter.",
+             "Low risk. Games may stutter or load longer the first time you play.",
              "VIDEOGAME_ASSET", True),
     Category("browser", "Browser and app caches", "Web caches of browsers and apps like Discord. Logins, history and "
-             "settings are not touched. Close the app first to clear all of it.", "PUBLIC", True),
-    Category("logs", "Old log files", "Log files of apps and Windows, older than a week. Have a look inside before ticking: "
-             "some programs call things logs that you may want.", "ARTICLE", False, min_age=7 * DAY),
-    Category("packages", "Package caches", "Gradle, Cargo, Rustup, pip, uv, Pub, npm and NuGet downloads. Keep them: they "
-             "let you build your apps without internet.", "INVENTORY_2", False),
-    Category(BIN, "Recycle Bin", "Emptying it is permanent.", "DELETE", False),
+             "settings are not touched.",
+             "Low risk. Pages load slower once, and pictures seen before need the internet again.",
+             "PUBLIC", True),
+    Category("logs", "Old log files", "Log files of apps and Windows, older than a week.",
+             "Some risk. A log can hold something you want, such as a chat, or the reason why a program or backup failed.",
+             "ARTICLE", False, min_age=7 * DAY),
+    Category("packages", "Package caches", "Gradle, Cargo, Rustup, pip, uv, Pub, npm and NuGet downloads.",
+             "High risk for working offline. Your next build downloads gigabytes again, and fails without internet.",
+             "INVENTORY_2", False),
+    Category(BIN, "Recycle Bin", "Things you deleted earlier, from any program. They still take up space and can be put back until you empty it.",
+             "Permanent. Nothing in it can be restored afterwards, so look through the list first.",
+             "DELETE", False),
 ]
 
 _CHROMIUM = ("Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache",
@@ -194,7 +210,7 @@ def scan(progress, env=None):
     real, env = env is None, env or os.environ
     where, seen, out = places(env), set(), []
     for n, c in enumerate(CATEGORIES):
-        cat = Category(c.id, c.title, c.hint, c.icon, c.ticked, c.atomic, c.min_age)
+        cat = Category(c.id, c.title, c.hint, c.risk, c.icon, c.ticked, c.atomic, c.min_age)
         progress.step(cat.title, n, len(CATEGORIES))
         if cat.id != BIN:
             _collect(cat, where[cat.id], seen, progress)
@@ -202,7 +218,8 @@ def scan(progress, env=None):
             for d in remove.fixed_drives():
                 size, count = remove.bin_info(d)
                 if count:
-                    cat.items.append(Item(d, d, size, count, 0, f"Recycle Bin on {d[:2]}"))
+                    cat.items.append(Item(d, d, size, count, 0, f"Recycle Bin on {d[:2]}",
+                                          remove.bin_contents(d)))
         out.append(cat)
     return out
 
@@ -212,7 +229,9 @@ def clean(picked, mode, progress):
     first = remove.Report()
     for cat, item in picked:
         if cat.id == BIN:
-            if remove.empty_bin(item.path):
+            if remove.bin_info(item.path) != (item.size, item.files):
+                first.skipped.append((item.name, "changed since the scan"))       # something you have not seen is in it
+            elif remove.empty_bin(item.path):
                 first.removed.append((item.name, item.size))
             else:
                 first.skipped.append((item.name, "Windows refused"))

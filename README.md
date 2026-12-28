@@ -1,6 +1,6 @@
 # Sablja Cleaner
 
-Finds junk, duplicate files and empty folders on a Windows PC. Works fully offline: no account, no updates, no network use.
+Finds junk, duplicate files and empty folders on a Windows PC, and shows what takes up the space. Works fully offline: no account, no updates, no network use.
 
 Start `dist\SabljaCleaner\SabljaCleaner.exe`. To keep it elsewhere, move the whole `SabljaCleaner` folder, not only the exe.
 
@@ -9,10 +9,13 @@ Start `dist\SabljaCleaner\SabljaCleaner.exe`. To keep it elsewhere, move the who
 Pick a page on the left, press **Scan**, tick, look through the list, then press the button at the bottom right and confirm.
 
 - **Clean up**: temporary files, PyInstaller `_MEI` folders, unpacked Flet clients, crash dumps, thumbnails, shader and
-  browser caches, old logs, package caches and the Recycle Bin. Open a row with the arrow to see and untick single items.
+  browser caches, old logs, package caches and the Recycle Bin. Open a row with the arrow to see and untick single items, or to see what is
+  in the Recycle Bin. The small print under each kind says what can go wrong.
 - **Duplicates**: add folders or whole drives. Files are compared by contents. *Whole folders* lists folders in which every
   file is the same. *Tick for me* keeps the oldest, the newest or the shortest path and ticks the rest.
 - **Empty folders**: folders with nothing in them, or only more empty folders.
+- **Disk space**: pick a drive or folder. The tree lists every folder with its size; the pie shows the chosen folder. Click a
+  slice or a row to go into it, the arrow to go up. This page only looks.
 
 `F5` scans, `Esc` stops. The clock button opens the list of everything removed so far.
 

@@ -4,6 +4,7 @@ import ctypes
 import os
 import shutil
 import stat
+import struct
 import time
 import winreg
 from ctypes import wintypes
@@ -70,6 +71,33 @@ def bin_info(drive):
     if _shell.SHQueryRecycleBinW(drive, ctypes.byref(info)) != 0:
         return 0, 0
     return info.i64Size, info.i64NumItems
+
+
+def bin_contents(drive):
+    """[(where it was, bytes, when it was deleted)] in this user's Recycle Bin, biggest first. Only reads.
+
+    Windows keeps a small $I file next to each deleted thing: version, size, time, and the original path."""
+    out, base = [], os.path.join(drive, "$Recycle.Bin")
+    try:
+        users = [e.path for e in os.scandir(base) if e.is_dir(follow_symlinks=False)]
+    except OSError:
+        return out
+    for user in users:
+        try:
+            names = [n for n in os.listdir(user) if n.upper().startswith("$I")]
+        except OSError:
+            continue                                   # another user's
+        for n in names:
+            try:
+                with open(os.path.join(user, n), "rb") as f:
+                    raw = f.read(70_000)
+                version, size, ticks = struct.unpack_from("<qqq", raw)
+                path = raw[28 if version == 2 else 24:].decode("utf-16-le", "replace").split("\0")[0]
+            except (OSError, struct.error):
+                continue
+            if path and os.path.lexists(os.path.join(user, "$R" + n[2:])):
+                out.append((path, size, max(0, ticks / 1e7 - 11_644_473_600)))
+    return sorted(out, key=lambda x: -x[1])
 
 
 def empty_bin(drive):
@@ -261,5 +289,5 @@ def remove(targets, mode, progress, bin_=None):
     return report
 
 
-__all__ = ["RECYCLE", "PERMANENT", "Bin", "Target", "Report", "remove", "refusal", "bin_info", "bin_capacity", "empty_bin",
+__all__ = ["RECYCLE", "PERMANENT", "Bin", "Target", "Report", "remove", "refusal", "bin_info", "bin_contents", "bin_capacity", "empty_bin",
            "fixed_drives", "IN_USE"]

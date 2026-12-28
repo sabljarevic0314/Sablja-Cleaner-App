@@ -25,6 +25,7 @@ PALETTES = {
 MUTED, PRIMARY = ft.Colors.ON_SURFACE_VARIANT, ft.Colors.PRIMARY
 CARD, CARD_HI = ft.Colors.SURFACE_CONTAINER_LOW, ft.Colors.SURFACE_CONTAINER_HIGH
 BOLD, ELLIPSIS = ft.FontWeight.BOLD, ft.TextOverflow.ELLIPSIS
+WARN = ft.Colors.AMBER_700
 RAIL_W, PAGE = 96, 100                       # PAGE: how many groups or rows a list draws at once
 
 
@@ -53,6 +54,11 @@ def blank(icon, title, text):
                                   spacing=8), alignment=ft.Alignment.CENTER, expand=True, padding=40)
 
 
+def small_print(text):
+    """What can go wrong."""
+    return ft.Row([ft.Icon(ft.Icons.WARNING_AMBER_ROUNDED, size=13, color=WARN), muted(text, 11, expand=True)], spacing=5)
+
+
 def count(n, one, many=None):
     return f"{n:,} {one if n == 1 else many or one + 's'}"
 
@@ -69,6 +75,10 @@ def path_text(path, **kw):
     return ft.Text(path, size=12, no_wrap=True, overflow=ELLIPSIS, tooltip=path, expand=True, **kw)
 
 
+def open_bin():
+    subprocess.Popen(["explorer", "shell:RecycleBinFolder"])
+
+
 def open_button(path):
     return ft.IconButton(ft.Icons.FOLDER_OPEN, icon_size=16, tooltip="Show in Explorer", on_click=lambda e: reveal(path),
                          width=32, height=32, padding=0)
@@ -77,7 +87,7 @@ def open_button(path):
 class View:
     """A screen: its controls on top, a list in the middle and a bar with the selection at the bottom."""
 
-    TITLE = START = REMOVE = ""
+    TITLE = REMOVE = RISK = ""
 
     def __init__(self, app):
         self.app = app
@@ -86,7 +96,7 @@ class View:
         self.info = ft.Text("", size=14, weight=BOLD)
         self.sub = muted("")
         self.go = ft.FilledButton(self.REMOVE, icon=ft.Icons.DELETE_OUTLINE, on_click=self.ask, disabled=True)
-        self.control = ft.Column([*self.top(), self.body, ft.Container(ft.Row(
+        self.control = ft.Column([*self.top(), self.body, *([small_print(self.RISK)] if self.RISK else []), ft.Container(ft.Row(
             [ft.Column([self.info, self.sub], spacing=0, expand=True), *self.options(), self.go], spacing=14),
             padding=ft.Padding.symmetric(horizontal=18, vertical=12), bgcolor=CARD, border_radius=16)], spacing=12, expand=True)
         self.draw()
@@ -161,10 +171,10 @@ class CleanView(View):
                            disabled=not some, on_change=lambda e: self.tick_all(c))
         opened = c.id in self.open
         head = ft.Row([tick, ft.Icon(getattr(ft.Icons, c.icon), color=PRIMARY if some else MUTED), ft.Column([
-            ft.Text(c.title, size=15, weight=BOLD), muted(c.hint, expand=False),
+            ft.Text(c.title, size=15, weight=BOLD), muted(c.hint), *([small_print(c.risk)] if some else []),
             *([muted(" · ".join(note), 11, italic=True)] if note else [])], spacing=1, expand=True),
             ft.Column([ft.Text(human(c.size) if some else "Nothing", size=15, weight=BOLD, color=None if some else MUTED),
-                       muted(count(len(c.items), "item") if some else "")], spacing=0,
+                       muted(count(sum(i.files for i in c.items) if c.id == junk.BIN else len(c.items), "item") if some else "")], spacing=0,
                       horizontal_alignment=ft.CrossAxisAlignment.END),
             ft.IconButton(ft.Icons.EXPAND_LESS if opened else ft.Icons.EXPAND_MORE, disabled=not some,
                           tooltip="Hide the list" if opened else "See every item", on_click=lambda e: self.toggle(c))], spacing=12)
@@ -174,8 +184,25 @@ class CleanView(View):
                                  height=min(320, 32 * len(c.items) + 4), padding=ft.Padding.only(left=8))]
             if len(c.items) > 1000:
                 rows.append(muted(f"The 1,000 biggest of {len(c.items):,} are listed; the tick above covers all of them."))
+        if opened and c.id == junk.BIN:
+            rows.append(self.inside(c))
         self.cards[c.id].content = ft.Column([head, *rows], spacing=8)
 
+    def inside(self, c):
+        """What is in the Recycle Bin: names, where they were and when they were deleted."""
+        things = [x for i in c.items for x in i.inside]
+        lines = [ft.Row([ft.Text(os.path.basename(p) or p, size=12, no_wrap=True, overflow=ELLIPSIS, tooltip=p, expand=2),
+                         muted("from " + os.path.dirname(p), no_wrap=True, overflow=ELLIPSIS, tooltip=p, expand=3),
+                         muted(f"deleted {when(t)}"), ft.Container(muted(human(s)), width=70, alignment=ft.Alignment.CENTER_RIGHT)],
+                        height=28, spacing=12) for p, s, t in things[:1000]]
+        if len(things) > 1000:
+            lines.append(muted(f"… and {len(things) - 1000:,} smaller ones"))
+        return ft.Container(ft.Column([
+            ft.Row([ft.Text(f"In it now: {count(len(things), 'thing')}", size=13, weight=BOLD), muted("To keep one, open the Recycle Bin, "
+                    "right-click it and choose Restore. Then scan again.", expand=True),
+                    ft.OutlinedButton("Open Recycle Bin", icon=ft.Icons.DELETE_OUTLINE, on_click=lambda e: open_bin())]),
+            ft.Container(ft.ListView(lines, spacing=0), height=min(290, 28 * len(lines) + 4))], spacing=6),
+            bgcolor=CARD_HI, border_radius=10, padding=12)
     def row(self, c, i):
         def change(e):
             (self.off.discard if e.control.value else self.off.add)(i.path)
@@ -227,7 +254,9 @@ class CleanView(View):
             lines.append("What is in the Recycle Bin now will be deleted permanently. This cannot be undone.")
         elif forever:
             lines.append("This cannot be undone.")
-        if not await self.confirm(title, lines, [(i.name or i.path, i.size) for _, i in picked], forever or bin_too):
+        shown = [x for c, i in picked for x in ([(f"In the bin: {p}", s) for p, s, _ in i.inside] if c.id == junk.BIN
+                                                else [(i.path, i.size)])]
+        if not await self.confirm(title, lines, shown, forever or bin_too):
             return
         mode = PERMANENT if forever else RECYCLE
         report = await self.app.work("Cleaning", lambda p: junk.clean(picked, mode, p), removing=True)
@@ -287,6 +316,8 @@ class FolderView(View):
 
 class EmptyView(FolderView):
     TITLE, REMOVE, KEY = "Empty folders", "Remove…", "empty"
+    RISK = ("Low risk. Now and then a program expects its empty folder to be there; most make it again. If something complains, "
+            "restore the folder from the Recycle Bin.")
 
     def draw(self):
         self.ticked, self.limit = set(), PAGE * 5
@@ -351,6 +382,8 @@ RULES = [("Keep the oldest, tick the rest", lambda r: (r[1], len(r[0]), r[0])),
 
 class DupesView(FolderView):
     TITLE, REMOVE, KEY = "Duplicates", "Remove copies…", "dupes"
+    RISK = ("Some risk. The same contents does not mean a copy is useless: one on another drive may be your backup, and a program, "
+            "playlist or project may need its copy exactly where it is.")
 
     def tools(self):
         self.kind = ft.SegmentedButton([ft.Segment("files", label=ft.Text("Files")), ft.Segment("folders", label=ft.Text("Whole folders"))],
@@ -489,6 +522,11 @@ VIEWS = [(CleanView, ft.Icons.CLEANING_SERVICES_OUTLINED, ft.Icons.CLEANING_SERV
          (EmptyView, ft.Icons.FOLDER_OFF_OUTLINED, ft.Icons.FOLDER_OFF)]
 
 
+def all_views():
+    from .space_view import SpaceView              # it uses the helpers above
+    return [*VIEWS, (SpaceView, ft.Icons.PIE_CHART_OUTLINE, ft.Icons.PIE_CHART)]
+
+
 class App:
     def __init__(self, page, env=None):
         self.page, self.env = page, env
@@ -496,11 +534,12 @@ class App:
         self.picker = ft.FilePicker()
         page.title, page.padding, page.spacing = APP_NAME, 0, 0
         apply_theme(page, self.settings["theme"])
-        self.views = [V(self) for V, _, _ in VIEWS]
+        views = all_views()
+        self.views = [V(self) for V, _, _ in views]
         self.cur = 0
         self.rail = ft.NavigationRail(
             selected_index=0, label_type=ft.NavigationRailLabelType.ALL, min_width=RAIL_W, bgcolor=ft.Colors.TRANSPARENT, expand=True,
-            destinations=[ft.NavigationRailDestination(icon=i, selected_icon=s, label=V.TITLE.split(" f")[0]) for V, i, s in VIEWS],
+            destinations=[ft.NavigationRailDestination(icon=i, selected_icon=s, label={"Empty folders": "Empty"}.get(V.TITLE, V.TITLE)) for V, i, s in views],
             on_change=lambda e: self.show(e.control.selected_index),
             leading=ft.Container(ft.Image(src=(ASSETS / "icon.png").read_bytes(), width=48, height=48), padding=ft.Padding.only(top=10, bottom=6)))
         self.title = ft.Text("", size=22, weight=BOLD, expand=True)
@@ -600,6 +639,7 @@ class App:
         self.settings["theme"] = "White" if self.settings["theme"] != "White" else "Black"
         store.save(self.settings)
         apply_theme(self.page, self.settings["theme"])
+        self.views[-1].recolor()
         self.page.update()
 
 
