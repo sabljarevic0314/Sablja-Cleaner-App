@@ -1,12 +1,13 @@
-"""What takes up the space: every folder below a start folder with its total size. Only looks, never changes anything."""
+"""What takes up the space: every folder below a start folder with its total size, and which of them may be deleted by hand."""
 
 import os
 import queue
 import shutil
 import stat
+import sys
 import threading
 
-from .fsutil import Cancelled, canonical, is_link, is_ssd
+from .fsutil import SKIP_TOP, Cancelled, canonical, inside, is_link, is_ssd, norm, profile_folder
 
 KEEP = 100                         # biggest files listed one by one in each folder; the rest are added up
 
@@ -128,3 +129,63 @@ def slices(node, most=7):
     return top + ([(None, f"{others:,} smaller items", left)] if left > 0 else [])
 
 
+def detach(node):
+    """Take a deleted file or folder out of the tree and out of the sizes above it."""
+    up = node.parent
+    (up.dirs if node.dirs is not None else up.files).remove(node)
+    while up:
+        up.size -= node.size
+        up.count -= node.count
+        up = up.parent
+
+
+# ----- what may be deleted by hand -----
+_WINDOWS, _PROGRAM = "It belongs to Windows.", "Programs live here. Use the Uninstall page, so nothing is left behind."
+_TOP_FILES = {"pagefile.sys", "swapfile.sys", "hiberfil.sys", "bootmgr", "bootnxt", "dumpstack.log", "dumpstack.log.tmp"}
+
+
+def forbidden(path, env=None):
+    """Why this must not be deleted from the Disk space page, or None."""
+    env, p = env or os.environ, norm(path)
+    parts = [x for x in os.path.splitdrive(p)[1].split("\\") if x]
+
+    def at(name, *more):
+        return norm(os.path.join(env[name], *more)) if env.get(name) else None
+
+    def within(folder):
+        return folder and (p == folder or inside(p, folder))
+    if not parts:
+        return "It is a whole drive."
+    if parts[0].startswith("program files") or "windowsapps" in parts or any(map(within, (at("ProgramFiles"), at("ProgramFiles(x86)"),
+                                                                                         at("LOCALAPPDATA", "Programs")))):
+        return _PROGRAM
+    if parts[0] == "$recycle.bin":
+        return "Empty the Recycle Bin on the Clean up page instead."
+    if parts[0] in SKIP_TOP - {"windows.old"} or parts[0][0] == "$" or parts[0] in ("system volume information", "recovery", "boot", "efi",
+                                                                                 "documents and settings", "config.msi") \
+            or len(parts) == 1 and parts[0] in _TOP_FILES:
+        return _WINDOWS
+    if parts[0] == "windows.old":
+        return "Remove it with Disk Cleanup in Windows, which knows how."
+    if any(map(within, (at("SystemRoot"), at("ProgramData"), at("LOCALAPPDATA", "Microsoft"), at("LOCALAPPDATA", "Packages"),
+                        at("APPDATA", "Microsoft")))):
+        return _WINDOWS
+    if profile_folder(path) or len(parts) == 2 and parts[0] == "users" or p == at("LOCALAPPDATA", "Temp") \
+            or any(f and (p == f or inside(f, p)) for f in (at("SystemRoot"), at("ProgramFiles"), at("ProgramData"), at("LOCALAPPDATA"),
+                                                           at("APPDATA"), at("USERPROFILE"), at("LOCALAPPDATA", "..", "LocalLow"))):
+        return "Windows needs this folder itself. You can delete what is inside it."
+    if getattr(sys, "frozen", False) and (within(norm(os.path.dirname(sys.executable))) or inside(sys.executable, p)):
+        return "Sablja Cleaner is running from here."
+    return None
+
+
+def warning(path):
+    """An extra line for the question before deleting, or None."""
+    parts = [x for x in norm(path).split("\\") if x]
+    if "appdata" in parts:
+        return "This is in AppData, where programs keep their settings, saved games and logins. You may lose those."
+    if "steamapps" in parts:
+        return "This belongs to Steam. Uninstalling the game in Steam or on the Uninstall page is cleaner."
+    if any(x.startswith(".") for x in parts):
+        return "Folders that start with a dot hold settings or downloads of programs and code projects. Something may need it."
+    return None

@@ -58,7 +58,6 @@ def test_scan_finds_and_sorts_out(user):
     assert names["logs"] == ["app.log"]
     assert names["thumbs"] == ["thumbcache_96.db"]
     assert not c["bin"].items
-    assert not any(c[k].ticked for k in ("packages", "bin", "logs"))
 
 
 def test_clean_removes_only_the_picked_items(user):

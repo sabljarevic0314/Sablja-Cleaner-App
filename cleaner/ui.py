@@ -1,4 +1,4 @@
-"""The window: a nav rail with Clean up, Duplicates and Empty folders. Same look as the other Sablja apps."""
+"""The window with its nav rail, and the pages Clean up, Duplicates and Empty. Same look as the other Sablja apps."""
 
 import asyncio
 import os
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import flet as ft
 
-from . import APP_NAME, __version__, dupes, empty, junk, store
+from . import APP_NAME, __version__, dupes, empty, junk, programs, store
 from .fsutil import Cancelled, Progress, canonical, human, norm, protected
 from .remove import PERMANENT, RECYCLE
 
@@ -38,7 +38,8 @@ def apply_theme(page, name):
         surface=p["surface"], on_surface=p["text"], on_surface_variant=p["muted"], surface_container_lowest=p["bg"], surface_tint=p["bg"],
         surface_container_low=p["card"], surface_container=p["card"], surface_container_high=p["card_hi"],
         surface_container_highest=p["card_hi"], outline_variant=p["line"])
-    page.theme = page.dark_theme = ft.Theme(color_scheme_seed=ACCENT, color_scheme=scheme)
+    page.theme = page.dark_theme = ft.Theme(
+        color_scheme_seed=ACCENT, color_scheme=scheme, popup_menu_theme=ft.PopupMenuTheme(color=p["card_hi"], menu_padding=6))
     page.theme_mode = ft.ThemeMode.DARK if dark else ft.ThemeMode.LIGHT
     page.bgcolor = p["bg"]
 
@@ -84,6 +85,34 @@ def open_button(path):
                          width=32, height=32, padding=0)
 
 
+async def ask_first(app, title, lines, paths, yes, danger=False):
+    """The last question before anything is removed. Shows what goes: [(text, size or None)]."""
+    answer = asyncio.get_running_loop().create_future()
+
+    def close(ok):
+        if not answer.done():
+            answer.set_result(ok)
+            app.page.pop_dialog()
+    shown = ft.ListView([ft.Row([path_text(p), muted("" if s is None else human(s))]) for p, s in paths[:500]], spacing=4, expand=True)
+    more = [muted(f"… and {len(paths) - 500:,} more")] if len(paths) > 500 else []
+    red = dict(bgcolor=ft.Colors.RED_700, color=ft.Colors.WHITE) if danger else {}
+    app.page.show_dialog(ft.AlertDialog(
+        modal=True, scrollable=True, title=ft.Text(title, size=20),
+        content=ft.Column([*[ft.Text(x, size=13) for x in lines],
+                           ft.Container(shown, height=min(220, 26 * len(paths) + 24), padding=10, bgcolor=CARD_HI, border_radius=10), *more],
+                          tight=True, width=680, spacing=8),
+        actions=[ft.TextButton("Cancel", on_click=lambda e: close(False)), ft.FilledButton(yes, **red, on_click=lambda e: close(True))]))
+    app.page.update()
+    return await answer
+
+
+def restart_as_admin(e):
+    """Windows asks first; when the answer is no, this window simply stays."""
+    args = [] if getattr(sys, "frozen", False) else sys.argv
+    if programs.launch(sys.executable, subprocess.list2cmdline(args), "runas") is None:
+        e.page.run_task(e.page.window.close)
+
+
 class View:
     """A screen: its controls on top, a list in the middle and a bar with the selection at the bottom."""
 
@@ -107,27 +136,8 @@ class View:
     def options(self):
         return []
 
-    async def confirm(self, title, lines, paths, permanent=False):
-        """The last question before anything is removed. Shows what goes, with sizes."""
-        answer = asyncio.get_running_loop().create_future()
-
-        def close(yes):
-            if not answer.done():
-                answer.set_result(yes)
-                self.app.page.pop_dialog()
-        shown = ft.ListView([ft.Row([path_text(p), muted(human(s))]) for p, s in paths[:500]], spacing=4, expand=True)
-        more = [muted(f"… and {len(paths) - 500:,} more")] if len(paths) > 500 else []
-        red = dict(bgcolor=ft.Colors.RED_700, color=ft.Colors.WHITE) if permanent else {}
-        self.app.page.show_dialog(ft.AlertDialog(
-            modal=True, scrollable=True, title=ft.Text(title, size=20),
-            content=ft.Column([*[ft.Text(x, size=13) for x in lines],
-                               ft.Container(shown, height=220, padding=10, bgcolor=CARD_HI, border_radius=10), *more],
-                              tight=True, width=680, spacing=8),
-            actions=[ft.TextButton("Cancel", on_click=lambda e: close(False)),
-                     ft.FilledButton("Delete permanently" if permanent else "Move to Recycle Bin", **red,
-                                     on_click=lambda e: close(True))]))
-        self.app.page.update()
-        return await answer
+    async def confirm(self, title, lines, paths, permanent=False, yes=None):
+        return await ask_first(self.app, title, lines, paths, yes or ("Delete permanently" if permanent else "Move to Recycle Bin"), permanent)
 
     def finished(self, report, how):
         store.log(report, how)
@@ -149,7 +159,7 @@ class CleanView(View):
             self.body.content = blank(ft.Icons.CLEANING_SERVICES, "See what is taking up space",
                                       "Press Scan. Nothing is removed until you tick it, look at the list and confirm.")
         else:
-            self.off = {i.path for c in self.found if not c.ticked for i in c.items}
+            self.off = {i.path for c in self.found for i in c.items}        # you tick, never the app
             self.body.content = self.list = ft.ListView(spacing=8, expand=True, padding=ft.Padding.only(right=12))
             self.cards = {}
             for c in sorted(self.found, key=lambda c: not c.items):
@@ -523,8 +533,13 @@ VIEWS = [(CleanView, ft.Icons.CLEANING_SERVICES_OUTLINED, ft.Icons.CLEANING_SERV
 
 
 def all_views():
-    from .space_view import SpaceView              # it uses the helpers above
-    return [*VIEWS, (SpaceView, ft.Icons.PIE_CHART_OUTLINE, ft.Icons.PIE_CHART)]
+    from .space_view import SpaceView              # these use the helpers above
+    from .tools_view import BrowserView, RegistryView, StartupView, UninstallView
+    return [*VIEWS, (SpaceView, ft.Icons.PIE_CHART_OUTLINE, ft.Icons.PIE_CHART),
+            (UninstallView, ft.Icons.DELETE_SWEEP_OUTLINED, ft.Icons.DELETE_SWEEP),
+            (StartupView, ft.Icons.ROCKET_LAUNCH_OUTLINED, ft.Icons.ROCKET_LAUNCH),
+            (BrowserView, ft.Icons.PUBLIC, ft.Icons.PUBLIC),
+            (RegistryView, ft.Icons.APP_REGISTRATION, ft.Icons.APP_REGISTRATION)]
 
 
 class App:
@@ -539,7 +554,7 @@ class App:
         self.cur = 0
         self.rail = ft.NavigationRail(
             selected_index=0, label_type=ft.NavigationRailLabelType.ALL, min_width=RAIL_W, bgcolor=ft.Colors.TRANSPARENT, expand=True,
-            destinations=[ft.NavigationRailDestination(icon=i, selected_icon=s, label={"Empty folders": "Empty"}.get(V.TITLE, V.TITLE)) for V, i, s in views],
+            scrollable=True, destinations=[ft.NavigationRailDestination(icon=i, selected_icon=s, label={"Empty folders": "Empty"}.get(V.TITLE, V.TITLE)) for V, i, s in views],
             on_change=lambda e: self.show(e.control.selected_index),
             leading=ft.Container(ft.Image(src=(ASSETS / "icon.png").read_bytes(), width=48, height=48), padding=ft.Padding.only(top=10, bottom=6)))
         self.title = ft.Text("", size=22, weight=BOLD)
@@ -585,6 +600,8 @@ class App:
         self.cur = self.rail.selected_index = n
         self.title.value, self.body.content = self.views[n].TITLE, self.views[n].control
         self.page.update()
+        if getattr(self.views[n], "AUTO", False) and self.views[n].found is None:
+            self.page.run_task(self.scan)
 
     async def scan(self, e=None):
         await self.views[self.cur].scan()
@@ -640,7 +657,7 @@ class App:
 
     def show_report(self, r, how):
         why = Counter(reason for _, reason in r.skipped)
-        text = f"{how}: {count(len(r.removed), 'item')}, {human(r.size)}."
+        text = f"{how}: {count(len(r.removed), 'item')}" + (f", {human(r.size)}." if r.size else ".")
         if r.cancelled:
             text += " Stopped before the end."
         if how.startswith("Moved") and r.size:
@@ -659,13 +676,15 @@ class App:
         self.settings["theme"] = "White" if self.settings["theme"] != "White" else "Black"
         store.save(self.settings)
         apply_theme(self.page, self.settings["theme"])
-        self.views[-1].recolor()
+        for v in self.views:
+            if hasattr(v, "recolor"):
+                v.recolor()
         self.page.update()
 
 
 def main(page: ft.Page, env=None):
     w = page.window
-    w.min_width, w.min_height, w.width, w.height = 820, 600, 1180, 820
+    w.min_width, w.min_height, w.width, w.height = 900, 600, 1180, 820
     w.title_bar_hidden = w.title_bar_buttons_hidden = True
     w.icon = str(ASSETS / "icon.ico")
     App(page, env)

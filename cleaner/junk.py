@@ -1,4 +1,4 @@
-"""Junk that Windows and apps leave behind: where it is, how big it is, and which kinds are ticked at first."""
+"""Junk that Windows and apps leave behind: where it is, how big it is, and what can go wrong when it is removed."""
 
 import fnmatch
 import glob
@@ -32,7 +32,6 @@ class Category:
     hint: str
     risk: str                      # what can go wrong, in small print
     icon: str
-    ticked: bool
     atomic: bool = False
     min_age: float = 0
     items: list = field(default_factory=list)
@@ -51,37 +50,37 @@ BIN = "bin"
 CATEGORIES = [
     Category("temp", "Temporary files", "Left in the Temp folders by programs. Only things untouched for a day.",
              "Low risk. An installer that is waiting for a restart may still need its files, so restart the PC first.",
-             "SCHEDULE", True, min_age=DAY),
+             "SCHEDULE", min_age=DAY),
     Category("mei", "PyInstaller leftovers", "_MEI folders that single-file Python apps leave in Temp when they crash or "
              "are killed. Folders of running apps are skipped.",
              "Low risk. Nothing of yours is in them, and the app makes a new one at every start.",
-             "EXTENSION_OFF", True, atomic=True, min_age=HOUR),
+             "EXTENSION_OFF", atomic=True, min_age=HOUR),
     Category("flet", "Unpacked Flet clients", "Each single-file Flet app unpacks its own copy of the window engine here. "
              "An app you still use unpacks it again by itself, offline.",
              "Low risk. The app's next start takes a little longer. If you deleted the app, its copy is of no use.",
-             "UNARCHIVE", True, atomic=True, min_age=DAY),
+             "UNARCHIVE", atomic=True, min_age=DAY),
     Category("crash", "Crash dumps and error reports", "Memory snapshots of crashed programs, for developers.",
              "No risk to your files. You lose the clues if you still want to find out why something crashed.",
-             "BUG_REPORT", True),
+             "BUG_REPORT"),
     Category("thumbs", "Thumbnail and icon cache", "Explorer makes them again when you open a folder. Usually partly in use.",
              "No risk to your files. Folders full of pictures open slowly once, while the previews are made again.",
-             "IMAGE", True),
+             "IMAGE"),
     Category("shader", "Graphics shader cache", "Games and apps rebuild it; the first start afterwards can stutter.",
              "Low risk. Games may stutter or load longer the first time you play.",
-             "VIDEOGAME_ASSET", True),
+             "VIDEOGAME_ASSET"),
     Category("browser", "Browser and app caches", "Web caches of browsers and apps like Discord. Logins, history and "
              "settings are not touched.",
              "Low risk. Pages load slower once, and pictures seen before need the internet again.",
-             "PUBLIC", True),
+             "PUBLIC"),
     Category("logs", "Old log files", "Log files of apps and Windows, older than a week.",
              "Some risk. A log can hold something you want, such as a chat, or the reason why a program or backup failed.",
-             "ARTICLE", False, min_age=7 * DAY),
+             "ARTICLE", min_age=7 * DAY),
     Category("packages", "Package caches", "Gradle, Cargo, Rustup, pip, uv, Pub, npm and NuGet downloads.",
              "High risk for working offline. Your next build downloads gigabytes again, and fails without internet.",
-             "INVENTORY_2", False),
+             "INVENTORY_2"),
     Category(BIN, "Recycle Bin", "Things you deleted earlier, from any program. They still take up space and can be put back until you empty it.",
              "Permanent. Nothing in it can be restored afterwards, so look through the list first.",
-             "DELETE", False),
+             "DELETE"),
 ]
 
 _CHROMIUM = ("Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache",
@@ -210,7 +209,7 @@ def scan(progress, env=None):
     real, env = env is None, env or os.environ
     where, seen, out = places(env), set(), []
     for n, c in enumerate(CATEGORIES):
-        cat = Category(c.id, c.title, c.hint, c.risk, c.icon, c.ticked, c.atomic, c.min_age)
+        cat = Category(c.id, c.title, c.hint, c.risk, c.icon, c.atomic, c.min_age)
         progress.step(cat.title, n, len(CATEGORIES))
         if cat.id != BIN:
             _collect(cat, where[cat.id], seen, progress)

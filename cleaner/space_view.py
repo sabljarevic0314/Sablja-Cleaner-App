@@ -7,8 +7,9 @@ import flet as ft
 import flet.canvas as cv
 
 from . import space, store
-from .fsutil import canonical, human
-from .ui import BOLD, CARD, CARD_HI, ELLIPSIS, MUTED, PALETTES, PRIMARY, blank, count, muted, path_text, reveal, small_print
+from .fsutil import canonical, human, measure, norm
+from .remove import PERMANENT, RECYCLE, Target, remove
+from .ui import (BOLD, CARD, CARD_HI, ELLIPSIS, MUTED, PALETTES, PRIMARY, ask_first, blank, count, muted, path_text, reveal, small_print)
 
 # Checked for colour blindness in this order, on the card colour of each theme; the last one is for "smaller items".
 COLORS = {"Black": ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#5b606b"],
@@ -33,7 +34,7 @@ class SpaceView:
         self.total = muted("", 12)
         self.up = ft.IconButton(ft.Icons.ARROW_UPWARD, icon_size=18, tooltip="One folder up", on_click=lambda e: self.pick(self.cur.parent))
         self.canvas = cv.Canvas(width=PIE, height=PIE, content=ft.GestureDetector(
-            on_tap_up=self.tap, on_hover=self.hover, on_exit=lambda e: self.point(None), hover_interval=40,
+            on_tap_up=self.tap, on_secondary_tap_down=self.pie_menu, on_hover=self.hover, on_exit=lambda e: self.point(None), hover_interval=40,
             mouse_cursor=ft.MouseCursor.CLICK))
         self.legend = ft.Column(spacing=0, scroll=ft.ScrollMode.AUTO, expand=True)
         side = ft.Container(ft.Column([
@@ -46,9 +47,10 @@ class SpaceView:
         self.found = ft.Row([ft.Container(ft.Column([head, self.tree], spacing=4), expand=True, bgcolor=CARD, border_radius=16,
                                           padding=ft.Padding.only(left=12, right=10, top=10, bottom=10)), side],
                             spacing=12, expand=True, vertical_alignment=ft.CrossAxisAlignment.STRETCH)
-        self.control = ft.Column([self.places, self.body, small_print(
-            "This page only looks; it can't delete anything. Don't delete by hand in Windows, Program Files or AppData: uninstall "
-            "programs in Windows Settings instead. Your own big files are the safe place to start.")], spacing=12, expand=True)
+        self.menu = ft.ContextMenu(self.body, expand=True, on_select=self.chosen)
+        self.control = ft.Column([self.places, self.menu, small_print(
+            "Right-click a file or folder to delete it. The app can't know what your own files are worth, so look before you delete, and use "
+            "the Recycle Bin when unsure. Windows and program folders can't be deleted here; use the Uninstall page.")], spacing=12, expand=True)
         self.body.content = blank(ft.Icons.PIE_CHART_OUTLINE, "See which folders use the space",
                                   "Pick a drive or a folder above. A big drive takes from a few seconds to a few minutes.")
         self.draw_places()
@@ -124,7 +126,7 @@ class SpaceView:
                                height=24, padding=0, on_click=lambda e: self.toggle(node)) if can_open else ft.Container(width=24))
         icon = ft.Icons.MORE_HORIZ if node is None else ft.Icons.LOCK_OUTLINE if node.blocked else \
             ft.Icons.FOLDER if is_dir else ft.Icons.INSERT_DRIVE_FILE_OUTLINED
-        return ft.Container(ft.Row([
+        line = ft.Container(ft.Row([
             ft.Container(width=INDENT * depth), arrow, ft.Icon(icon, size=16, color=PRIMARY if is_dir and not node.blocked else MUTED),
             path_text(name) if node is None or not node.blocked else ft.Text(f"{name}  (locked)", tooltip="Needs administrator rights", size=12, color=MUTED,
                                                                              no_wrap=True, overflow=ELLIPSIS, expand=True),
@@ -136,6 +138,7 @@ class SpaceView:
                           on_click=lambda e: reveal(node.path)) if node is not None else ft.Container(width=32)], spacing=8),
             height=30, border_radius=8, bgcolor=CARD_HI if node is not None and node is self.cur else None,
             on_click=(lambda e: self.pick(node if is_dir else node.parent)) if node is not None else None)
+        return self.clickable(line, node)
 
     def row(self, node, depth):
         whole = node.parent.size if node.parent else node.size
@@ -174,7 +177,7 @@ class SpaceView:
             self.base += f". {human(unseen)} more is only visible to an administrator"
         self.total.value = self.base
         colors, r, angle, shapes, gaps = COLORS[theme], PIE / 2, -math.pi / 2, [], []
-        self.legend.controls, self.ends = [], []
+        self.legend.controls, self.ends, self.lines = [], [], []
         for i, (kid, label, size) in enumerate(self.parts):
             color = colors[-1] if kid is None else colors[i]
             sweep = 2 * math.pi * size / node.size
@@ -184,12 +187,14 @@ class SpaceView:
             angle += sweep
             self.ends.append(angle)
             go = kid is not None and kid.dirs is not None
-            self.legend.controls.append(ft.Container(ft.Row([
+            entry = ft.Container(ft.Row([
                 ft.Container(width=12, height=12, border_radius=3, bgcolor=color), path_text(label), muted(percent(size, node.size)),
                 ft.Container(ft.Text(human(size), size=12), width=62, alignment=ft.Alignment.CENTER_RIGHT),
                 ft.Icon(ft.Icons.CHEVRON_RIGHT, size=16, color=MUTED if go else ft.Colors.TRANSPARENT)], spacing=8),
                 height=28, padding=ft.Padding.symmetric(horizontal=6), border_radius=8, ink=go,
-                on_click=(lambda e, k=kid: self.pick(k)) if go else None))
+                on_click=(lambda e, k=kid: self.pick(k)) if go else None)
+            self.lines.append(entry)
+            self.legend.controls.append(self.clickable(entry, kid))
         self.canvas.shapes = shapes + (gaps if len(gaps) > 1 else [])
         if not self.parts:
             self.legend.controls = [muted("Nothing in this folder takes up space.", 13)]
@@ -221,9 +226,84 @@ class SpaceView:
             text = f"{label}: {human(size)}, {percent(size, self.cur.size)}"
         if self.total.value != text:
             self.total.value = text
-            for n, c in enumerate(self.legend.controls):
+            for n, c in enumerate(self.lines):
                 c.bgcolor = CARD_HI if n == i else None
             self.app.page.update()
+
+    # ----- right click -----
+    def clickable(self, control, node):
+        return control if node is None else ft.GestureDetector(
+            control, on_secondary_tap_down=lambda e: self.app.page.run_task(self.open_menu, node, e.global_position))
+
+    def pie_menu(self, e):
+        i = self.at(e.local_position)
+        if i is not None and self.parts[i][0]:
+            self.app.page.run_task(self.open_menu, self.parts[i][0], e.global_position)
+
+    async def open_menu(self, node, where):
+        path, no = node.path, space.forbidden(node.path)
+
+        def item(text, icon, job, *args):
+            return ft.PopupMenuItem(text, icon=icon, height=38, data=(job, args))
+
+        async def copy():
+            await ft.Clipboard().set(path)
+            self.app.toast("Path copied.")
+
+        async def show():
+            reveal(path)
+        items = [ft.PopupMenuItem(f"{node.name}, {human(node.size)}", disabled=True, height=34),
+                 item("Show in Explorer", ft.Icons.FOLDER_OPEN, show), item("Copy path", ft.Icons.CONTENT_COPY, copy), ft.PopupMenuItem()]
+        if no:
+            items.append(ft.PopupMenuItem(ft.Container(muted(f"Can't be deleted here. {no}"), width=230), icon=ft.Icons.LOCK_OUTLINE, disabled=True, height=64))
+        else:
+            items += [item("Move to Recycle Bin…", ft.Icons.DELETE_OUTLINE, self.delete, node, RECYCLE),
+                      item("Delete permanently…", ft.Icons.DELETE_FOREVER_OUTLINED, self.delete, node, PERMANENT)]
+        self.menu.items = items
+        self.app.page.update()
+        await self.menu.open(global_position=where)
+
+    async def chosen(self, e):
+        job, args = e.item.data                        # a ContextMenu does not pass clicks on to its items
+        await job(*args)
+
+    async def delete(self, node, mode):
+        path, forever = node.path, mode == PERMANENT
+        no = space.forbidden(path)
+        if no:
+            self.app.toast(f"Can't be deleted here. {no}", error=True)
+            return
+        now = await self.app.work("Looking inside", lambda p: measure(path, p))
+        if now is None:
+            return
+        if not os.path.lexists(path):
+            self.app.toast("It is already gone. Scan again to refresh the sizes.")
+            return
+        if now.links or now.errors:
+            self.app.tell("This one can't be deleted here", "It contains links to other places, and deleting through them could hit other files. "
+                          "Use Explorer for it." if now.links else "Some of it can't be read without administrator rights.", [path])
+            return
+        lines = [path, f"{human(now.size)} in {count(len(now.files), 'file')}. " + ("This cannot be undone." if forever else
+                 "You can restore it from the Recycle Bin; the space is free once you empty that.")]
+        if extra := space.warning(path):
+            lines.append(extra)
+        files = sorted(((f, size) for f, size, _ in now.files), key=lambda f: -f[1])
+        if not await ask_first(self.app, f"Delete {node.name} permanently?" if forever else f"Move {node.name} to the Recycle Bin?", lines,
+                               files or [(path, 0)], "Delete permanently" if forever else "Move to Recycle Bin", forever):
+            return
+        seen = {norm(f): (size, when) for f, size, when in now.files}
+        target = Target(path, os.path.dirname(path), atomic=True, expect=seen)
+        report = await self.app.work("Deleting", lambda p: remove([target], mode, p), removing=True)
+        how = "Deleted permanently" if forever else "Moved to the Recycle Bin"
+        store.log(report, how)
+        if report.removed:
+            here = self.cur
+            while here and here is not node:
+                here = here.parent
+            space.detach(node)
+            self.draw_places()
+            self.pick(node.parent if here else self.cur)
+        self.app.show_report(report, how)
 
     def recolor(self):
         if self.cur:

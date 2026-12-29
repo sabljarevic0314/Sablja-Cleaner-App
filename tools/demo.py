@@ -1,4 +1,5 @@
-"""Try the whole app without risk: a made-up user folder in build/demo, filled with fake junk, copies and empty folders.
+"""Try the whole app without risk: a made-up user folder in build/demo with fake junk, copies, browsers and programs, and a
+registry branch of its own (HKEY_CURRENT_USER\\Software\\SabljaCleanerDemo).
 
     .venv\\Scripts\\python tools\\demo.py          a window
     .venv\\Scripts\\python tools\\demo.py --web    in a browser at http://localhost:8559 (needs flet-web==1.1.2)
@@ -13,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO = ROOT / "build" / "demo"
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 os.environ["SABLJA_DATA_DIR"] = str(DEMO / "data")
 
 ENV = {"LOCALAPPDATA": "Local", "APPDATA": "Roaming", "USERPROFILE": "Home", "SystemRoot": "Win", "ProgramData": "PD"}
@@ -51,6 +52,16 @@ def fill():
     for d in sorted((p for p in DEMO.rglob("*") if p.is_dir()), reverse=True):
         os.utime(d, (then, then))
     (DEMO / "data").mkdir()
+    import fakes
+    from cleaner import reg, startup
+    reg.SANDBOX = r"Software\SabljaCleanerDemo"
+    for hive in ("HKCU", "HKLM"):
+        if reg.exists(hive + "\\Software"):
+            reg.drop_key(hive + "\\Software")
+    fakes.windows(os.path.join(os.environ["SystemRoot"], "System32", "cmd.exe"), str(DEMO / "Files"))
+    fakes.firefox(DEMO / "Roaming/librewolf/Profiles/abc.default")
+    fakes.chromium(DEMO / "Local/BraveSoftware/Brave-Browser/User Data/Default")
+    put(f"Roaming/{startup.FOLDER}/Note.lnk", 100)
     files = str(DEMO / "Files")
     (DEMO / "data" / "settings.json").write_text(json.dumps({"space": files, "dupes": [files], "empty": [files]}), encoding="utf-8")
 
