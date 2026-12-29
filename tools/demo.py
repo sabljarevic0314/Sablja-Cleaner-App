@@ -17,7 +17,8 @@ DEMO = ROOT / "build" / "demo"
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 os.environ["SABLJA_DATA_DIR"] = str(DEMO / "data")
 
-ENV = {"LOCALAPPDATA": "Local", "APPDATA": "Roaming", "USERPROFILE": "Home", "SystemRoot": "Win", "ProgramData": "PD"}
+ENV = {"LOCALAPPDATA": "Local", "APPDATA": "Roaming", "USERPROFILE": "Home", "SystemRoot": "Win", "ProgramData": "PD",
+       "ProgramFiles": "PF", "ProgramFiles(x86)": "PF86"}
 ENV = {k: str(DEMO / v) for k, v in ENV.items()} | {"TEMP": str(DEMO / "Local" / "Temp")}
 
 
@@ -59,6 +60,11 @@ def fill():
         if reg.exists(hive + "\\Software"):
             reg.drop_key(hive + "\\Software")
     fakes.windows(os.path.join(os.environ["SystemRoot"], "System32", "cmd.exe"), str(DEMO / "Files"))
+    fakes.leftovers(ENV)
+    zamp = f"{fakes.UNINSTALL}\\Zamp"             # uninstalling it takes four seconds and leaves things behind
+    for name, data in (("DisplayName", "Zamp"), ("Publisher", "Zed Sounds"), ("DisplayVersion", "5.9"), ("InstallLocation", ENV["ProgramFiles(x86)"] + "\\Zamp"),
+                       ("UninstallString", rf'cmd.exe /c ping -n 5 127.0.0.1 & reg delete "{reg.full(zamp)}" /f')):
+        reg.put(zamp, name, data)
     fakes.firefox(DEMO / "Roaming/librewolf/Profiles/abc.default")
     fakes.chromium(DEMO / "Local/BraveSoftware/Brave-Browser/User Data/Default")
     put(f"Roaming/{startup.FOLDER}/Note.lnk", 100)

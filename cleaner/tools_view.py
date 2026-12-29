@@ -1,11 +1,11 @@
-"""The pages Startup, Uninstall, Browsers and Registry."""
+"""The pages Startup, Uninstall (with the leftovers of a program), Browsers and Registry."""
 
 import asyncio
 import os
 
 import flet as ft
 
-from . import browsers, programs, reg, registry, startup
+from . import browsers, leftovers, programs, reg, registry, startup, store
 from .fsutil import human
 from .ui import (BOLD, CARD, ELLIPSIS, MUTED, PRIMARY, View, ask_first, blank, count, muted, open_button, path_text, restart_as_admin,
                  small_print)
@@ -87,30 +87,101 @@ class UninstallView(ListPage):
     RISK = ("The program is removed for good, not to the Recycle Bin, and its uninstaller may delete its settings or saved games too. "
             "Don't remove drivers or Visual C++ and .NET packages: other programs need them.")
 
+    def __init__(self, app):
+        super().__init__(app)
+        self.waiting, self.left = set(), None          # keys whose uninstaller is open; the leftovers page while it is open
+        self.page_of_programs = self.control
+        self.control = ft.Container(self.page_of_programs, expand=True)
+
     def top(self):
-        self.find = ft.TextField(hint_text="Find a program", prefix_icon=ft.Icons.SEARCH, dense=True, width=280, on_change=lambda e: self.draw())
+        self.find = ft.TextField(hint_text="Find a program", prefix_icon=ft.Icons.SEARCH, dense=True, width=280, on_change=lambda e: self.draw(),
+                                 tooltip="Type the name of a program you removed earlier to look for what it left behind")
         self.sort = ft.Dropdown(value="size", options=[ft.DropdownOption(k, v) for k, v in SORTS.items()], dense=True, width=170,
                                 on_select=lambda e: self.draw())
         self.total = muted("", 13, expand=True)
+        self.past = ft.Column(spacing=6, visible=False)
         return [ft.Row([self.find, self.sort, self.total,
                         ft.TextButton("Store apps…", tooltip="Apps from the Microsoft Store are only listed in Windows Settings",
-                                      on_click=lambda e: os.startfile("ms-settings:appsfeatures"))], spacing=12)]
+                                      on_click=lambda e: os.startfile("ms-settings:appsfeatures"))], spacing=12), self.past]
 
     async def scan(self, e=None):
+        if self.left:
+            await self.left.scan()
+            return
         res = await self.app.work("Reading installed programs", programs.scan)
         if res is not None:
             self.found = res
             self.draw()
 
+    def shown(self):
+        """The page is opened again: programs that went away in the meantime leave the list."""
+        if not self.left and not self.app.progress:
+            self.forget_gone()
+            self.draw()
+
+    def forget_gone(self):
+        self.found = [p for p in self.found or [] if reg.exists(p.key)]
+
     def draw(self):
-        words = (self.find.value or "").lower().split()
+        typed = (self.find.value or "").strip()
+        words = typed.lower().split()
         some = [p for p in self.found or [] if all(w in f"{p.name} {p.publisher}".lower() for w in words)]
         some.sort(key={"size": lambda p: -p.size, "name": lambda p: p.name.lower(), "date": lambda p: -int(p.date or 0)}[self.sort.value])
         self.total.value = f"{count(len(some), 'program')}, {human(sum(p.size for p in some))}"
-        self.show_list([self.row(p) for p in some] or [muted("No program with that name.", 13)])
+        self.draw_past()
+        none = [muted("No program with that name is installed.", 13)]
+        if len(typed) > 2:
+            none.append(ft.Row([ft.OutlinedButton(f"Look for leftovers of “{typed}”", icon=ft.Icons.SEARCH, on_click=lambda e:
+                                                  self.app.page.run_task(self.look, leftovers.Gone(typed)))]))
+        self.show_list([self.row(p) for p in some] or none)
+
+    # ----- what was uninstalled here -----
+    def noted(self):
+        """Programs uninstalled here whose leftovers were not dealt with; kept in the settings, so a restart doesn't lose them."""
+        return [leftovers.Gone(**g) for g in self.app.settings["uninstalled"]]
+
+    def note(self, gone, keep=True):
+        old = [g for g in self.app.settings["uninstalled"] if g["name"].lower() != gone.name.lower()]
+        self.app.settings["uninstalled"] = ([vars(gone)] if keep else []) + old[:4]
+        store.save(self.app.settings)
+
+    def draw_past(self):
+        def drop(g):
+            self.note(g, keep=False)
+            self.draw()
+        gone = [g for g in self.noted() if not (g.key and reg.exists(g.key))]
+        self.past.controls = [ft.Container(ft.Row([
+            ft.Icon(ft.Icons.CHECK_CIRCLE_OUTLINE, size=18, color=PRIMARY),
+            ft.Text(f"{g.name} is uninstalled. It may have left something behind.", size=13, expand=True, no_wrap=True, overflow=ELLIPSIS),
+            ft.FilledButton("Leftovers…", on_click=lambda e, g=g: self.app.page.run_task(self.look, g)),
+            ft.IconButton(ft.Icons.CLOSE, icon_size=16, tooltip="Don't show this again", on_click=lambda e, g=g: drop(g))], spacing=12),
+            bgcolor=CARD, border_radius=16, padding=ft.Padding.symmetric(horizontal=14, vertical=6)) for g in gone]
+        self.past.visible = bool(gone)
+
+    async def look(self, gone):
+        """Open the leftovers of a program. A typed name of one that was uninstalled here gets its folder and maker too."""
+        gone = next((g for g in self.noted() if g.name.lower() == gone.name.lower()), gone)
+        page = LeftoversView(self.app, self, gone)
+        if await page.scan() is None:
+            return
+        if not page.any():
+            self.note(gone, keep=False)
+            self.draw()
+            self.app.tell(f"No leftovers of {gone.name}", page.nothing())
+            return
+        self.note(gone)
+        self.left, self.control.content = page, page.control
+        self.app.page.update()
+
+    def back(self, e=None):
+        self.left, self.control.content = None, self.page_of_programs
+        self.forget_gone()
+        self.draw()
 
     def row(self, p):
         about = " · ".join(x for x in (p.publisher, p.version, f"installed {p.date[6:]}.{p.date[4:6]}.{p.date[:4]}" if p.date else "") if x)
+        if p.key in self.waiting:
+            about = "Its uninstaller is open. This row goes away when it is done."
         return ft.Container(ft.Row([
             ft.Column([ft.Text(p.name, size=14, weight=BOLD, no_wrap=True, overflow=ELLIPSIS, tooltip=p.name),
                        muted(about, 11, no_wrap=True, overflow=ELLIPSIS)], spacing=0, expand=True),
@@ -122,14 +193,43 @@ class UninstallView(ListPage):
 
     async def ask(self, p):
         if not await ask_first(self.app, f"Uninstall {p.name}?", [
-                "This opens the program's own uninstaller, which may ask more questions. It can't be undone; you would have to install it again."],
+                "This opens the program's own uninstaller, which may ask more questions. It can't be undone; you would have to install it again.",
+                "When it is done, you can look at what it left behind."],
                 [(p.folder or p.name, p.size)], "Uninstall", danger=True):
             return
         why = await asyncio.to_thread(programs.uninstall, p)
         if why:
             self.app.toast(f"Not uninstalled: {why}.", error=True)
+            if not reg.exists(p.key):
+                self.forget_gone()
+                self.draw()
+            return
+        self.note(leftovers.Gone(p.name, p.publisher, p.places, p.key))
+        self.app.toast(f"Finish it in the window of {p.name}.")
+        if p.key not in self.waiting:
+            self.waiting.add(p.key)
+            self.draw()
+            await self.wait_for(p)
+
+    async def wait_for(self, p):
+        """Most uninstallers go on in a second process, so the program's entry in Windows is what tells that it is done."""
+        while True:
+            await asyncio.sleep(1)
+            if not reg.exists(p.key):
+                await asyncio.sleep(3)                 # it may still be deleting, or an update may put the entry back
+                if not reg.exists(p.key):
+                    break
+        self.waiting.discard(p.key)
+        while self.app.progress:
+            await asyncio.sleep(0.5)
+        self.forget_gone()
+        if self.left:
+            return                                     # looking at another one; this one waits in the list above the programs
+        self.draw()
+        if self.app.views[self.app.cur] is self:
+            await self.look(next((g for g in self.noted() if g.key == p.key), leftovers.Gone(p.name, p.publisher, p.places, p.key)))
         else:
-            self.app.tell("The uninstaller is open", f"Finish it in the window of {p.name}. Then press Scan here to refresh the list.")
+            self.app.toast(f"{p.name} is uninstalled. The Uninstall page shows what it left behind.")
 
 
 class TickView(View):
@@ -287,3 +387,67 @@ class RegistryView(TickView):
             await self.scan()
 
 
+class LeftoversView(RegistryView):
+    """Opened from the Uninstall page, in its place."""
+    REMOVE, HOW = "Remove…", "folders to the Recycle Bin, registry entries to a backup file"
+    RISK = ("Look at a folder before you tick it: it can hold saved games, projects or settings you want to keep. "
+            "To undo, restore folders from the Recycle Bin and double-click the newest file in Backups.")
+
+    def __init__(self, app, owner, gone):
+        self.owner, self.gone, self.still = owner, gone, []
+        self.warn = muted("", 12)
+        super().__init__(app)
+
+    def top(self):
+        return [ft.Row([ft.TextButton("Programs", icon=ft.Icons.ARROW_BACK, on_click=self.owner.back),
+                        ft.Text(f"Left behind by {self.gone.name}", size=16, weight=BOLD, expand=True, no_wrap=True, overflow=ELLIPSIS)]),
+                self.warn, *admin_note("Entries with a lock need administrator rights to remove. After the restart, open Uninstall again.")]
+
+    def any(self):
+        return any(g.items for g in self.found or [])
+
+    def nothing(self):
+        return ("No folders, shortcuts, registry settings or file types with its name were found." +
+                (f" Only part of the search was possible, because this is still installed: {', '.join(self.still[:3])}." if self.still else ""))
+
+    def total(self, n):
+        size = sum(i.size for _, i in self.picked())
+        return count(n, "item") + " selected" + (f", {human(size)}" if size else "")
+
+    def row(self, i):
+        why = self.why_not(i)
+        return ft.Row([ft.Checkbox(value=i.id in self.ticked, disabled=bool(why), on_change=lambda e: self.tick([i], e.control.value)),
+                       path_text(i.label), ft.Container(muted(i.detail, no_wrap=True, overflow=ELLIPSIS, tooltip=i.detail), width=230),
+                       ft.Container(muted(human(i.size) if i.size else ""), width=70, alignment=ft.Alignment.CENTER_RIGHT),
+                       open_button(i.path) if i.path else ft.Container(width=32),
+                       ft.Icon(ft.Icons.LOCK_OUTLINE, size=16, color=MUTED, tooltip=why) if why else ft.Container(width=16)], height=32, spacing=8)
+
+    async def scan(self, e=None):
+        res = await self.app.work(f"Looking for leftovers of {self.gone.name}", lambda p: leftovers.find(self.gone, p, self.app.env))
+        if res is None:
+            return None
+        self.found, self.still = res
+        self.warn.value = (f"Still installed: {', '.join(self.still[:3])}. Things that could belong to it are not listed."
+                           if self.still else "Nothing is ticked for you. Tick what should go, then press Remove.")
+        self.draw()
+        return True
+
+    def draw(self):
+        super().draw()
+        few = [g.id for g in self.found or [] if len(g.items) <= 6]
+        if few:                                        # short lists are open at once
+            self.open = set(few)
+            self.fill()
+
+    async def ask(self, e=None):
+        picked = [i for _, i in self.picked()]
+        if not await self.confirm(f"Remove {count(len(picked), 'leftover')} of {self.gone.name}?", [
+                "Folders and shortcuts go to the Recycle Bin. Registry entries are saved to a backup file first."],
+                [(i.label, i.size or None) for i in picked], yes="Remove"):
+            return
+        self.finished(await self.app.work("Removing leftovers", lambda p: leftovers.clean(self.gone, picked, p, self.app.env), removing=True),
+                      "Removed")
+        await self.scan()
+        if not self.any():
+            self.owner.note(self.gone, keep=False)
+            self.owner.back()

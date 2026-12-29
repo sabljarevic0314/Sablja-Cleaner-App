@@ -1,9 +1,11 @@
 """Made-up browser profiles and registry entries for the tests and the demo."""
 
 import contextlib
+import os
 import sqlite3
 import struct
 import winreg
+from pathlib import Path
 
 from cleaner import reg, registry, startup
 
@@ -75,3 +77,49 @@ def windows(app, folder):
     reg.put(registry.MUI, app + ".FriendlyAppName", "Good app")
     reg.put(registry.MUI, "LangID", b"\t\4", winreg.REG_BINARY)
     reg.put(registry.DLLS[0], r"C:\Windows\no-such-file.dll", 1, winreg.REG_DWORD)
+
+
+def link(path, to):
+    """A shortcut with nothing but its target."""
+    text = to.encode("mbcs") + b"\0"
+    info = struct.pack("<7I", 28 + 17 + len(text) + 1, 28, 1, 28, 45, 0, 45 + len(text)) + struct.pack("<4IB", 17, 3, 0, 16, 0) + text + b"\0"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(struct.pack("<I16sI52x", 76, bytes.fromhex("0114020000000000c000000000000046"), 2) + info)
+
+
+def leftovers(env):
+    """What the made-up player "Zamp" by Zed Sounds left behind after it was uninstalled, next to things of other programs."""
+    e = {k: Path(v) for k, v in env.items()}
+    home, exe = e["ProgramFiles(x86)"] / "Zamp", str(e["ProgramFiles(x86)"] / "Zamp" / "zamp.exe")
+    alive = os.path.join(os.environ["SystemRoot"], "System32", "cmd.exe")
+    (home / "Plugins").mkdir(parents=True)
+    for p in (e["APPDATA"] / "Zamp/settings.ini", e["LOCALAPPDATA"] / "Zed Sounds/Zamp/cache.db", e["LOCALAPPDATA"] / "Zed Sounds/Other/x",
+              e["ProgramFiles"] / "Zampler/x.dll", e["ProgramData"] / "Else/zamp.txt"):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x" * 3000)
+    menu = e["APPDATA"] / "Microsoft/Windows/Start Menu/Programs"
+    link(menu / "Zamp" / "Zamp.lnk", exe)
+    link(menu / "Zamp" / "Uninstall.lnk", str(home / "un.exe"))
+    link(menu / "Other.lnk", alive)
+    link(e["USERPROFILE"] / "Desktop" / "Zamp.lnk", exe)
+    link(e["USERPROFILE"] / "Desktop" / "Else.lnk", r"C:\No Such Folder 7f3a\else.exe")
+    types = r"HKLM\Software\Classes"
+    for t in ("MP3", "OGG"):
+        reg.put(f"{types}\\Zamp.File.{t}", "", f"{t} file")
+        reg.put(f"{types}\\Zamp.File.{t}\\DefaultIcon", "", f"{exe},1")
+        for verb in ("open", "Enqueue"):
+            reg.put(f"{types}\\Zamp.File.{t}\\shell\\{verb}\\command", "", f'"{exe}" "%1"')
+    reg.put(f"{types}\\.mp3\\OpenWithProgids", "Zamp.File.MP3", "")
+    reg.put(f"{types}\\.mp3\\OpenWithProgids", "Other.mp3", "")
+    reg.put(f"{types}\\Directory\\shell\\Zamp.Play\\command", "", f'"{exe}" "%1"')
+    reg.put(f"{types}\\Directory\\shell\\cmd\\command", "", f"{alive} /k")
+    reg.put(f"{types}\\feed\\shell\\open\\command", "", f"{exe} %1")
+    reg.put(f"{types}\\feed", "URL Protocol", "")
+    reg.put(f"{types}\\Zamp.Live\\shell\\open\\command", "", f"{alive} %1")                       # its name, but it works
+    reg.put(f"{types}\\Zampler.Doc\\shell\\open\\command", "", r"C:\No Such Folder 7f3a\zampler.exe %1")   # not its name
+    reg.put(r"HKCU\Software\Classes\Applications\zamp.exe\shell\open\command", "", f'"{exe}" "%1"')
+    reg.put(r"HKCU\Software\Zamp", "Volume", 7, winreg.REG_DWORD)
+    reg.put(r"HKLM\Software\Zed Sounds\Zamp\Sub", "Key", "š")
+    reg.put(r"HKLM\Software\Zed Sounds\Other", "Key", "1")
+    reg.put(f"{registry.APP_PATHS[0]}\\zamp.exe", "", exe)
+    reg.put(registry.RUNS[0], "Zamp Agent", f'"{exe}" -tray')

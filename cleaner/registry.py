@@ -125,8 +125,14 @@ def clean(picked, progress):
             report.skipped.append((i.label, "its file is back"))
         else:
             ok.append(i)
+    drop(ok, report)
+    return report
+
+
+def drop(ok, report):
+    """Save the entries (anything with key, value and label) to a backup file, then remove them."""
     if not ok:
-        return report
+        return
     BACKUPS.mkdir(parents=True, exist_ok=True)
     file, n = BACKUPS / f"{datetime.now():%Y-%m-%d %H.%M.%S}.reg", 2
     while file.exists():
@@ -141,4 +147,3 @@ def clean(picked, progress):
             report.removed.append((reg.full(i.key) + (f" : {i.value}" if i.value is not None else ""), 0))
         except OSError as ex:
             report.skipped.append((i.label, "no permission" if isinstance(ex, PermissionError) else ex.strerror or str(ex)))
-    return report

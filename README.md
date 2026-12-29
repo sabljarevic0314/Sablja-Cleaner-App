@@ -27,7 +27,9 @@ ever ticked for you.
 - **Disk space**: pick a drive or folder. The tree lists every folder with its size; the pie shows the chosen folder. Click a
   slice or a row to go into it, the arrow to go up. Right-click a file, folder or slice to show it in Explorer, copy its path, move it to
   the Recycle Bin or delete it permanently. Windows, program and system folders can't be deleted here.
-- **Uninstall**: installed programs with their size. The button starts the program's own uninstaller.
+- **Uninstall**: installed programs with their size. The button starts the program's own uninstaller. When that is done the program leaves
+  the list, and the app shows what it left behind: folders, shortcuts, registry settings, file types and right-click menu entries. Tick
+  what should go. For a program you removed earlier, type its name and press *Look for leftovers*.
 - **Startup**: what starts when you sign in. A switch turns it off the way Task Manager does; nothing is deleted.
 - **Browsers**: history and cookies of Chrome, Edge, Brave, Vivaldi, Opera, Chromium, Firefox, LibreWolf, Waterfox and Zen. Bookmarks,
   saved passwords and open tabs stay. Close the browser first. This is permanent.
@@ -43,6 +45,7 @@ ever ticked for you.
 - Free the space by itself: files in the Recycle Bin still take up room until you empty it. Emptying it is permanent.
 - Touch files in use, follow junctions or symlinks, or remove the last copy of a file. Everything is checked again right
   before it goes; whatever changed since the scan stays.
+- Call something a leftover when a program that is still installed uses that name or folder, or when the file it points at still exists.
 - Look for duplicates or empty folders in Windows, Program Files, ProgramData, AppData, hidden folders, `.git`,
   `node_modules`, `venv` or Steam libraries.
 - Tick anything for you. Think twice about the package caches (`.gradle`, `.cargo`, `.rustup`, pip, …): without them you can't build apps offline.
@@ -62,7 +65,7 @@ python -m venv .venv
 .\build.ps1                              # build (needs Inno Setup 6); clears build\ first
 ```
 
-Only `cleaner\remove.py` removes files, `cleaner\registry.py` registry entries, and `cleaner\browsers.py` cuts history out of Firefox's database.
+Only `cleaner\remove.py` removes files, `cleaner\registry.py` registry entries (`cleaner\leftovers.py` decides what a program left behind), and `cleaner\browsers.py` cuts history out of Firefox's database.
 
 ## Licence
 

@@ -623,6 +623,8 @@ class App:
         self.page.update()
         if getattr(self.views[n], "AUTO", False) and self.views[n].found is None:
             self.page.run_task(self.scan)
+        elif hasattr(self.views[n], "shown"):
+            self.views[n].shown()
 
     async def scan(self, e=None):
         await self.views[self.cur].scan()

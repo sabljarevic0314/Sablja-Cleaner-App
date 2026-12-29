@@ -5,7 +5,7 @@ import os
 import re
 from collections import Counter
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import reg, space
 from .fsutil import Cancelled, Progress, _system_dirs, norm
@@ -26,6 +26,7 @@ class Program:
     folder: str
     command: str
     key: str
+    places: list = field(default_factory=list)     # folders it says it is in, whether they exist or not
 
 
 def _text(v):
@@ -39,6 +40,13 @@ def _folder(path):
         return ""
     windows = norm(os.environ.get("SystemRoot", r"C:\Windows"))
     return "" if norm(p) == windows or norm(p).startswith(windows + "\\") else p
+
+
+def places(v):
+    """The folders an entry in the list of installed programs names: where it is, its uninstaller and its icon."""
+    out = [_text(v.get("installlocation")).strip('"')]
+    out += [os.path.dirname(reg.split_command(_text(c))[0]) for c in (v.get("uninstallstring"), re.sub(r",\s*-?\d+$", "", _text(v.get("displayicon"))))]
+    return list({norm(p): p.rstrip("\\") for p in map(os.path.expandvars, out) if re.match(r"[A-Za-z]:\\.+", p)}.values())
 
 
 def scan(progress):
@@ -55,7 +63,7 @@ def scan(progress):
             size, date = v.get("estimatedsize"), _text(v.get("installdate"))
             found.setdefault((name, _text(v.get("displayversion")), command), Program(
                 name, _text(v.get("displayversion")), _text(v.get("publisher")), date if re.fullmatch(r"\d{8}", date) else "",
-                size * 1024 if isinstance(size, int) else 0, _folder(_text(v.get("installlocation"))), command, key))
+                size * 1024 if isinstance(size, int) else 0, _folder(_text(v.get("installlocation"))), command, key, places(v)))
     out = list(found.values())
     shared = Counter(norm(p.folder) for p in out if p.folder)
     for n, p in enumerate(out):

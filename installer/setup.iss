@@ -6,7 +6,7 @@
   #define AppGuid "6D0C2B57-41E8-4F0B-8C1D-93A5E7F2B846"
 #endif
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.2.0"
 #endif
 #ifndef AppDir
   #define AppDir "..\dist\SabljaCleaner"
