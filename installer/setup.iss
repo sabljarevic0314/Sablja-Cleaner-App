@@ -6,7 +6,7 @@
   #define AppGuid "6D0C2B57-41E8-4F0B-8C1D-93A5E7F2B846"
 #endif
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 #ifndef AppDir
   #define AppDir "..\dist\SabljaCleaner"
@@ -54,5 +54,13 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; after an update the app starts itself again (see cleaner\updater.py)
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: Relaunch
 
 ; Settings and history live in %LOCALAPPDATA%\Sablja Cleaner and are kept on uninstall.
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;

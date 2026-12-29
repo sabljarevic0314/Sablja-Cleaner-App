@@ -1,7 +1,8 @@
 # Sablja Cleaner
 
 Finds junk, duplicate files and empty folders on a Windows PC, shows what takes up the space, uninstalls programs, controls what starts
-with Windows, and clears browser history, cookies and dead registry entries. Works fully offline: no account, no updates, no network use.
+with Windows, and clears browser history, cookies and dead registry entries. Works offline: no account, no tracking.
+The internet is only used to look for a new version on GitHub, once a day, and you can turn that off.
 
 ## Install
 

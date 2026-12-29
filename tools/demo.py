@@ -63,7 +63,7 @@ def fill():
     fakes.chromium(DEMO / "Local/BraveSoftware/Brave-Browser/User Data/Default")
     put(f"Roaming/{startup.FOLDER}/Note.lnk", 100)
     files = str(DEMO / "Files")
-    (DEMO / "data" / "settings.json").write_text(json.dumps({"space": files, "dupes": [files], "empty": [files]}), encoding="utf-8")
+    (DEMO / "data" / "settings.json").write_text(json.dumps({"space": files, "dupes": [files], "empty": [files], "update_auto": False}), encoding="utf-8")
 
 
 if __name__ == "__main__":
@@ -74,4 +74,7 @@ if __name__ == "__main__":
     web = "--web" in sys.argv
     if web:
         os.environ.setdefault("FLET_FORCE_WEB_SERVER", "true")
+    if "--old" in sys.argv:                        # pretend to be an old version, to see the update window
+        import cleaner.update_view
+        cleaner.__version__ = cleaner.updater.__version__ = cleaner.update_view.__version__ = "0.9.0"
     ft.run(lambda page: main(page, ENV), **(dict(view=ft.AppView.WEB_BROWSER, port=8559) if web else {}))

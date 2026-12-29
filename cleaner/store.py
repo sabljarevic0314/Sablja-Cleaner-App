@@ -12,7 +12,7 @@ SETTINGS, HISTORY = DATA / "settings.json", DATA / "history.txt"
 
 
 def load():
-    s = {"theme": "Black", "dupes": [], "empty": [], "min_size": 1}
+    s = {"theme": "Black", "dupes": [], "empty": [], "min_size": 1, "update_auto": True, "update_checked": 0}
     try:
         s.update(json.loads(SETTINGS.read_text(encoding="utf-8")))
     except (OSError, ValueError):

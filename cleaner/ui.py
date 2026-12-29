@@ -4,6 +4,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import webbrowser
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from .remove import PERMANENT, RECYCLE
 
 ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "assets"
 ACCENT = "#7ee2b4"
+KOFI = "https://ko-fi.com/sabljarevic"
 PALETTES = {
     "Black": dict(bg="#000000", surface="#000000", card="#0e0f11", card_hi="#1c1e22", line="#26282d", text="#e7e9ed",
                   muted="#9298a3"),
@@ -549,6 +551,8 @@ class App:
         self.picker = ft.FilePicker()
         page.title, page.padding, page.spacing = APP_NAME, 0, 0
         apply_theme(page, self.settings["theme"])
+        from .update_view import Updates
+        self.updates = Updates(self)
         views = all_views()
         self.views = [V(self) for V, _, _ in views]
         self.cur = 0
@@ -567,6 +571,9 @@ class App:
                                  visible=False, bgcolor=CARD, border_radius=16, padding=ft.Padding.symmetric(horizontal=16, vertical=8))
         self.body = ft.Container(expand=True)
         header = ft.Row([ft.WindowDragArea(ft.Container(self.title, padding=ft.Padding.symmetric(vertical=6)), expand=True), self.scan_b,
+                         ft.IconButton(ft.Icons.FAVORITE, icon_color="#ff5e5b", tooltip="Donate on Ko-fi (opens your browser)",
+                                       on_click=lambda e: webbrowser.open(KOFI)),
+                         ft.IconButton(ft.Icons.SYSTEM_UPDATE_ALT, tooltip="Updates", on_click=self.updates.window),
                          ft.IconButton(ft.Icons.HISTORY, tooltip="What was removed so far", on_click=self.history),
                          ft.IconButton(ft.Icons.CONTRAST, tooltip="Light or dark", on_click=self.flip), *self.window_buttons()])
         page.add(ft.Row([ft.Container(ft.Column([self.rail, muted(f"v{__version__}", 10)], horizontal_alignment=ft.CrossAxisAlignment.CENTER),
@@ -575,6 +582,7 @@ class App:
                                       padding=ft.Padding.only(left=18, right=14, top=12, bottom=14))], spacing=0, expand=True))
         page.on_keyboard_event = self.on_key
         self.show(0)
+        page.run_task(self.updates.at_start)
 
     def window_buttons(self):
         """Minimize, maximize and close: the Windows title bar is hidden because it would stay white."""
