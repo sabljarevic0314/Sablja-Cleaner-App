@@ -544,6 +544,17 @@ def all_views():
             (RegistryView, ft.Icons.APP_REGISTRATION, ft.Icons.APP_REGISTRATION)]
 
 
+def button_style(close=False):
+    """A plain icon that gets a clearly visible box under the mouse, red for close."""
+    over, down = (("#E81123", "#B00D1B") if close else
+                  (ft.Colors.with_opacity(0.24, ft.Colors.ON_SURFACE), ft.Colors.with_opacity(0.36, ft.Colors.ON_SURFACE)))
+    state, ink = ft.ControlState, ft.Colors.ON_SURFACE
+    hot = ft.Colors.WHITE if close else ink
+    return ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=8), overlay_color=ft.Colors.TRANSPARENT, padding=0,
+                          bgcolor={state.PRESSED: down, state.HOVERED: over, state.DEFAULT: ft.Colors.TRANSPARENT},
+                          icon_color={state.PRESSED: hot, state.HOVERED: hot, state.DEFAULT: ink})
+
+
 class App:
     def __init__(self, page, env=None):
         self.page, self.env = page, env
@@ -571,10 +582,11 @@ class App:
                                  visible=False, bgcolor=CARD, border_radius=16, padding=ft.Padding.symmetric(horizontal=16, vertical=8))
         self.body = ft.Container(expand=True)
         header = ft.Row([ft.WindowDragArea(ft.Container(self.title, padding=ft.Padding.symmetric(vertical=6)), expand=True), self.scan_b,
+                         ft.IconButton(ft.Icons.HISTORY, tooltip="What was removed so far", on_click=self.history),
+                         # donate, updates, light or dark: the same three, in this order, in every Sablja app
                          ft.IconButton(ft.Icons.FAVORITE, icon_color="#ff5e5b", tooltip="Donate on Ko-fi (opens your browser)",
                                        on_click=lambda e: webbrowser.open(KOFI)),
                          ft.IconButton(ft.Icons.SYSTEM_UPDATE_ALT, tooltip="Updates", on_click=self.updates.window),
-                         ft.IconButton(ft.Icons.HISTORY, tooltip="What was removed so far", on_click=self.history),
                          ft.IconButton(ft.Icons.CONTRAST, tooltip="Light or dark", on_click=self.flip), *self.window_buttons()])
         page.add(ft.Row([ft.Container(ft.Column([self.rail, muted(f"v{__version__}", 10)], horizontal_alignment=ft.CrossAxisAlignment.CENTER),
                                       width=RAIL_W, padding=ft.Padding.only(bottom=8)), ft.VerticalDivider(width=1),
@@ -601,8 +613,9 @@ class App:
         async def close(e):
             await w.close()
         return [ft.Container(width=1, height=22, bgcolor=ft.Colors.OUTLINE_VARIANT),
-                *[ft.IconButton(icon, icon_size=18, tooltip=tip, on_click=fn) for icon, tip, fn in (
-                    (ft.Icons.REMOVE, "Minimize", mini), (ft.Icons.CROP_SQUARE, "Maximize", zoom), (ft.Icons.CLOSE, "Close", close))]]
+                *[ft.IconButton(icon, icon_size=18, tooltip=tip, on_click=fn, width=40, height=36, style=button_style(tip == "Close"))
+                  for icon, tip, fn in ((ft.Icons.REMOVE, "Minimize", mini), (ft.Icons.CROP_SQUARE, "Maximize", zoom),
+                                        (ft.Icons.CLOSE, "Close", close))]]
 
     def show(self, n):
         self.cur = self.rail.selected_index = n
