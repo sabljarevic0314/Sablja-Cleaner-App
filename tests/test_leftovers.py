@@ -125,6 +125,24 @@ def test_install_folder_elsewhere_counts_only_with_the_program_name(pc):
     assert str(root / "D/Zamp") in folders and not {str(root / "Games"), str(root), env["ProgramFiles"]} & set(folders)
 
 
+def test_start_menu_folder_with_other_files_is_not_a_shortcut_leftover(pc):
+    root, env = pc
+    folder = root / "U/Roaming/Microsoft/Windows/Start Menu/Programs/Zamp"
+    put(folder / "keep.txt")
+    found, _ = find(zamp(env), env)
+    assert str(folder) not in found["links"]
+    assert (folder / "keep.txt").exists()
+
+
+def test_start_menu_folder_without_shortcuts_is_not_a_shortcut_leftover(pc):
+    root, env = pc
+    folder = root / "U/Roaming/Microsoft/Windows/Start Menu/Programs/Zamp"
+    for link in folder.glob("*.lnk"):
+        link.unlink()
+    found, _ = find(zamp(env), env)
+    assert str(folder) not in found["links"]
+
+
 def test_links_are_not_followed(pc):
     root, env = pc
     put(root / "mine/photo.jpg")

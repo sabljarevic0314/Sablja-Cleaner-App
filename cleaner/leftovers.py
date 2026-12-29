@@ -5,6 +5,7 @@ installed uses that name or folder. File types, menu entries and shortcuts count
 
 import os
 import re
+import stat
 import struct
 import sys
 from dataclasses import dataclass, field
@@ -188,6 +189,34 @@ def _links(folder, deep=True):
         yield from (os.path.join(here, f) for f in files if f.lower().endswith(".lnk"))
 
 
+def _only_dead_shortcuts(folder):
+    """True only when a folder contains dead shortcuts and nothing else."""
+    try:
+        with os.scandir(folder) as it:
+            entries = list(it)
+    except OSError:
+        return False
+    found = False
+    for e in entries:
+        try:
+            st = e.stat(follow_symlinks=False)
+        except OSError:
+            return False
+        if is_link(st):
+            return False
+        if stat.S_ISDIR(st.st_mode):
+            if not _only_dead_shortcuts(e.path):
+                return False
+            found = True
+        elif stat.S_ISREG(st.st_mode) and e.name.lower().endswith(".lnk"):
+            if not reg.missing(target(e.path)):
+                return False
+            found = True
+        else:
+            return False
+    return found
+
+
 # ----- file types -----
 def _exe(command):
     return reg.split_command(command)[0] if isinstance(command, str) else ""
@@ -290,7 +319,7 @@ def find(gone, progress, env=None):
     links = []
     for menu in menus:
         whole = [e.path for e in _subfolders(menu) if _plain(e.name) in names
-                 and all(reg.missing(target(x)) for x in _links(e.path)) and not _in_use(e.path, others)]
+                 and _only_dead_shortcuts(e.path) and not _in_use(e.path, others)]
         links += [thing(p) for p in whole]
         links += [thing(x, f"missing: {dead(x)}") for x in _links(menu) if not any(inside(x, w) for w in whole) and dead(x)]
     for desk in desks:
